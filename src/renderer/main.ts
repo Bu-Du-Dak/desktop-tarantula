@@ -129,17 +129,22 @@ function decide() {
       Object.assign(m, { mode: 'web', t: rand(10, 18), tx: w.x, ty: w.y, web: w });
     });
   }
-  if (kind() === 'fossorial' && !matureMale(s) && q < 0.75) {
+  // 버로우성도 가끔은 굴 밖으로 나와 굴 근처를 한 바퀴 돌고 들어간다
+  if (kind() === 'fossorial' && !matureMale(s) && q < 0.55) {
     const b = burrow();
-    return walkTo(b.x, b.y, () => hide(rand(40, 150)));
+    return walkTo(b.x, b.y, () => hide(rand(20, 60)));
   }
   const pad = span();
   let x = rand(pad, W - pad), y = rand(pad, H - pad);
-  if (kind() === 'arboreal' && !matureMale(s) && q < 0.8) {
-    // 나무위성은 주로 집 근처에서
-    const R = Math.min(W, H) * 0.45;
-    x = rand(pad, R);
-    y = rand(pad, R);
+  // 성숙 수컷은 짝을 찾아 화면 어디든 간다. 나머지는 사는 층을 주로 지킨다: 나무위성 위쪽, 배회성 아래쪽, 버로우성 굴 주변
+  if (!matureMale(s) && Math.random() < 0.85) {
+    if (kind() === 'arboreal') y = rand(pad, Math.max(pad + 1, H * 0.3));
+    else if (kind() === 'terrestrial') y = rand(Math.min(H * 0.65, H - pad - 1), H - pad);
+    else {
+      const b = burrow(), R = span() * 3 + 80;
+      x = clamp(b.x + rand(-R, R * 0.3), pad, W - pad);
+      y = clamp(b.y + rand(-R, R * 0.3), pad, H - pad);
+    }
   }
   walkTo(x, y, () => rest(matureMale(s) ? rand(3, 12) : rand(8, 50)));
 }
@@ -195,10 +200,17 @@ let hairs: { x: number; y: number; vx: number; vy: number; life: number }[] = []
 /** 마우스가 거미 가까이 오면 종의 성격대로 반응한다. 한 번 반응하면 몇 초는 무시 */
 function react() {
   const s = save;
-  if (!s || m.hidden || (s.phase !== 'normal' && s.phase !== 'premolt')) return;
-  if (!['rest', 'walk', 'web', 'stalk'].includes(m.mode)) return;
+  if (!s || (s.phase !== 'normal' && s.phase !== 'premolt')) return;
+  if (!['rest', 'walk', 'web', 'stalk', 'hide'].includes(m.mode)) return;
   const now = performance.now() / 1000;
-  if (now < calmUntil || dist(cursor, m) > span() * 0.7 + 8) return;
+  if (now < calmUntil) return;
+  if (m.hidden) {
+    // 굴 속의 사나운 녀석은 입구를 건드리면 튀어나와 위협한다. 나머지는 더 깊이 숨는다
+    if (sp().temper !== 'defensive' || dist(cursor, burrow()) > span() * 0.7 + 10) return;
+    calmUntil = now + rand(5, 9);
+    return void Object.assign(m, { mode: 'threat', t: rand(2.5, 4), actT: 0, hidden: false, prey: undefined });
+  }
+  if (dist(cursor, m) > span() * 0.7 + 8) return;
   calmUntil = now + rand(5, 9);
   const away = Math.atan2(m.y - cursor.y, m.x - cursor.x);
   const to = (d: number) => [clamp(m.x + Math.cos(away) * d, 4, W - 4), clamp(m.y + Math.sin(away) * d, 4, H - 4)] as const;
