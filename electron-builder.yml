@@ -1,0 +1,48 @@
+appId: com.desktoptarantula.app
+productName: Desktop Tarantula
+directories:
+  output: release
+  buildResources: build
+files:
+  - out/**
+  - package.json
+# 앱 화면은 한국어뿐: Chromium 언어 파일은 한국어·영어만
+electronLanguages:
+  - ko
+  - en
+mac:
+  # Apple Silicon·Intel 따로 (합친 universal은 용량이 두 배)
+  target:
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+    # 자동 업데이트(Squirrel.Mac)는 dmg가 아니라 zip을 받는다
+    - target: zip
+      arch:
+        - arm64
+        - x64
+  artifactName: Desktop-Tarantula-${version}-mac-${arch}.${ext}
+  category: public.app-category.games
+  # odd plants와 같은 자체 서명 인증서. 애플 공증이 아니라 처음 열 때 "확인되지 않은 개발자" 경고는 뜬다
+  identity: bu_du_dak
+  hardenedRuntime: false
+  # Dock에 안 보이고 메뉴 막대 아이콘으로만 관리
+  extendInfo:
+    LSUIElement: true
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: Desktop-Tarantula-Setup-${version}-win-${arch}.${ext}
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+
+# 자동 업데이트: GitHub 릴리스에서 받는다 (npm run release:* 가 올린다)
+publish:
+  provider: github
+  owner: Bu-Du-Dak
+  repo: desktop-tarantula
+  releaseType: release

@@ -1,0 +1,335 @@
+import { ADULT, type Phase, type Web } from '../shared/sim';
+import type { Palette, Species } from '../shared/species';
+
+// 저해상도 픽셀 버퍼에 직접 찍는다: 회전해도 격자에 맞는 각진 도트 (위에서 내려다본 시점)
+
+export type RGB = [number, number, number];
+const hex = (h: string): RGB => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+const shade = (c: RGB, f: number): RGB => [Math.min(255, c[0] * f), Math.min(255, c[1] * f), Math.min(255, c[2] * f)];
+const mix = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+
+export class Raster {
+  img: ImageData;
+  buf: Uint32Array;
+  constructor(public ctx: CanvasRenderingContext2D, public w: number, public h: number) {
+    this.img = ctx.createImageData(w, h);
+    this.buf = new Uint32Array(this.img.data.buffer);
+  }
+  clear() {
+    this.buf.fill(0);
+  }
+  px(x: number, y: number, c: RGB, a = 255) {
+    x = Math.floor(x);
+    y = Math.floor(y);
+    if (x < 0 || y < 0 || x >= this.w || y >= this.h) return;
+    const i = y * this.w + x;
+    if (a < 255) {
+      const o = this.buf[i]!;
+      const oa = o >>> 24;
+      if (oa) {
+        const t = a / 255;
+        c = mix([o & 255, (o >> 8) & 255, (o >> 16) & 255], c, t);
+        a = Math.max(a, oa);
+      }
+    }
+    this.buf[i] = ((a << 24) | (Math.round(c[2]) << 16) | (Math.round(c[1]) << 8) | Math.round(c[0])) >>> 0;
+  }
+  flush() {
+    this.ctx.putImageData(this.img, 0, 0);
+  }
+}
+
+/** 회전 타원. shaded면 테두리는 어둡게, 왼쪽 위는 밝게 (블록 느낌) */
+function ellipse(r: Raster, cx: number, cy: number, rx: number, ry: number, ang: number, col: RGB, shaded = true) {
+  rx = Math.max(rx, 0.6);
+  ry = Math.max(ry, 0.6);
+  const R = Math.max(rx, ry) + 1;
+  const cos = Math.cos(ang), sin = Math.sin(ang);
+  for (let y = Math.floor(cy - R); y <= Math.ceil(cy + R); y++)
+    for (let x = Math.floor(cx - R); x <= Math.ceil(cx + R); x++) {
+      const dx = x + 0.5 - cx, dy = y + 0.5 - cy;
+      const lx = dx * cos + dy * sin, ly = -dx * sin + dy * cos;
+      const d = (lx / rx) ** 2 + (ly / ry) ** 2;
+      if (d > 1) continue;
+      let c = col;
+      if (shaded && R > 2.5) c = d > 0.62 ? shade(col, 0.68) : (dx + dy) / R < -0.45 ? shade(col, 1.3) : col;
+      r.px(x, y, c);
+    }
+  r.px(cx, cy, col); // 아주 작아도 한 칸은
+}
+
+function line(r: Raster, x0: number, y0: number, x1: number, y1: number, col: RGB, w = 1, a = 255) {
+  const n = Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0))) || 1;
+  const o = (w - 1) / 2;
+  for (let i = 0; i <= n; i++) {
+    const x = x0 + ((x1 - x0) * i) / n - o, y = y0 + ((y1 - y0) * i) / n - o;
+    for (let yy = 0; yy < w; yy++) for (let xx = 0; xx < w; xx++) r.px(x + xx, y + yy, col, a);
+  }
+}
+
+interface Pal { carapace: RGB; abdomen: RGB; legs: RGB; accent: RGB; accentAt: Palette['accentAt']; pattern: Palette['pattern']; patternColor: RGB }
+
+/** 령에 따라 새끼 색 → 성체 색으로 서서히 */
+function paletteFor(sp: Species, instar: number): Pal {
+  const k = Math.min(1, Math.max(0, (instar - 1) / (ADULT - 1))) ** 0.8;
+  const a = sp.sling, b = sp.adult;
+  const m = (key: 'carapace' | 'abdomen' | 'legs' | 'accent' | 'patternColor') => mix(hex(a[key]), hex(b[key]), k);
+  return {
+    carapace: m('carapace'), abdomen: m('abdomen'), legs: m('legs'), accent: m('accent'), patternColor: m('patternColor'),
+    accentAt: k < 0.5 ? a.accentAt : b.accentAt, pattern: k < 0.5 ? a.pattern : b.pattern,
+  };
+}
+
+const EXUVIA: RGB = [222, 204, 172];
+const WHITE: RGB = [255, 255, 255];
+
+export interface SpiderOpts {
+  /** 걷는 중일 때 걸음 위상 (없으면 서 있는 자세) */
+  gait?: number;
+  /** 쉬는 중 시간(초): 더듬이다리 톡톡, 앞다리 꼼지락 */
+  idle?: number;
+  /** curled: 탈피 중 (뒤집혀 다리를 오므림), exuvia: 벗은 껍질 */
+  /** dead: 데스컬 (다리를 몸 아래로 꽉 오므리고 웅크림) */
+  pose?: 'normal' | 'curled' | 'exuvia' | 'dead';
+  phase?: Phase;
+  /** 성체 암수 차이 (성체일 때만 넘긴다) */
+  sex?: 'male' | 'female';
+  /** 배 부른 정도 0~1 */
+  fat?: number;
+  /** 입에 문 먹이. left = 남은 양 1→0, chew = 씹는 시간(초) */
+  eating?: { kind: 'cricket' | 'worm'; len: number; left: number; chew: number };
+}
+
+const LEG_ANG = [0.62, 1.22, 1.85, 2.5];
+const LEG_LEN = [0.86, 0.78, 0.74, 0.86];
+const STANCE = 0.65;
+
+/** 교대 4족 보행: L1·R2·L3·R4 한 조, 나머지 한 조가 반 박자 어긋나게.
+ *  땅 짚는 동안(65%)은 앞→뒤로 천천히 밀고, 나머지는 들어서 빠르게 앞으로 내딛는다.
+ *  swing > 0 = 앞쪽, lift 0~1 = 들린 정도 */
+export function legStep(gait: number, i: number, s: number) {
+  const ph = gait + ((i % 2) ^ (s > 0 ? 1 : 0)) * Math.PI;
+  const p = (((ph / (Math.PI * 2)) % 1) + 1) % 1;
+  const A = i === 0 ? 0.3 : 0.24;
+  if (p < STANCE) return { swing: A * (1 - (2 * p) / STANCE), lift: 0 };
+  const u = (p - STANCE) / (1 - STANCE);
+  const e = u * u * (3 - 2 * u);
+  return { swing: A * (2 * e - 1), lift: Math.sin(u * Math.PI) };
+}
+
+/** 위에서 본 타란튤라. L = 몸길이(머리가슴+배) 픽셀, ang = 머리 방향 */
+export function drawSpider(r: Raster, sp: Species, instar: number, L: number, x: number, y: number, ang: number, o: SpiderOpts = {}) {
+  let p = paletteFor(sp, instar);
+  const tint = (f: (c: RGB) => RGB) => (p = { ...p, carapace: f(p.carapace), abdomen: f(p.abdomen), legs: f(p.legs), accent: f(p.accent), patternColor: f(p.patternColor) });
+  if (o.pose === 'exuvia') tint((c) => mix(c, EXUVIA, 0.75));
+  else if (o.phase === 'soft') tint((c) => mix(c, WHITE, 0.35));
+  else if (o.pose === 'dead') tint((c) => mix(shade(c, 0.6), [120, 118, 114], 0.65)); // 회색으로 바랜다
+  else if (o.pose === 'curled') tint((c) => shade(c, 0.8));
+  else if (o.sex === 'male') tint((c) => shade(c, 0.88)); // 성숙 수컷은 색이 조금 칙칙하다
+  if (o.phase === 'premolt' && o.pose !== 'exuvia') p.abdomen = shade(p.abdomen, 0.55); // 탈피 전엔 배가 거뭇해진다
+
+  const fx = Math.cos(ang), fy = Math.sin(ang);
+  const at = (u: number, v: number): [number, number] => [x + (fx * u - fy * v) * L, y + (fy * u + fx * v) * L];
+  const w = Math.max(1, Math.round(L * 0.11));
+  const dead = o.pose === 'dead';
+  const curled = o.pose === 'curled' || dead;
+  const male = o.sex === 'male';
+
+  // 다리 4쌍: 넓적다리 → 무릎에서 꺾여 발끝
+  for (const s of [-1, 1])
+    for (let i = 0; i < 4; i++) {
+      const { swing, lift } = o.gait === undefined || curled ? { swing: 0, lift: 0 } : legStep(o.gait, i, s);
+      // 쉬는 중엔 앞다리 한 쌍만 아주 천천히 꼼지락
+      const fidget = o.idle !== undefined && i === 0 ? Math.max(0, Math.sin(o.idle * 0.9 + s * 2)) ** 6 * 0.25 : 0;
+      // 다리를 들면 위에서 볼 때 짧아 보이고 무릎이 더 굽는다
+      // 성숙 수컷은 다리가 길쭉하다
+      const len = LEG_LEN[i]! * (dead ? 0.36 : curled ? 0.45 : male ? 1.15 : 1) * (1 - 0.16 * lift);
+      const a1 = LEG_ANG[i]! - swing - fidget;
+      // 데스컬: 무릎만 몸 밖으로 삐죽, 발끝은 몸 아래로 접혀 들어간다
+      const a2 = dead ? a1 + 2.7 : curled ? a1 + 1.3 : a1 + (i < 2 ? -0.35 : 0.35) * (1 + lift);
+      const [bx, by] = [0.04 - i * 0.05, s * 0.09];
+      const kx = bx + Math.cos(a1) * len * 0.45, ky = by + s * Math.sin(a1) * len * 0.45;
+      const tx = kx + Math.cos(a2) * len * 0.55, ty = ky + s * Math.sin(a2) * len * 0.55;
+      const B = at(bx, by), K = at(kx, ky), T = at(tx, ty);
+      const M = at(kx + (tx - kx) * 0.78, ky + (ty - ky) * 0.78);
+      line(r, B[0], B[1], K[0], K[1], p.legs, w);
+      line(r, K[0], K[1], M[0], M[1], shade(p.legs, 1.12), w);
+      line(r, M[0], M[1], T[0], T[1], p.accentAt === 'tip' ? p.accent : p.legs, w);
+      if (p.accentAt === 'knee') ellipse(r, K[0], K[1], w * 0.7, w * 0.7, 0, p.accent, false);
+      if (male && i === 0 && !curled) {
+        // 앞다리 정강이 갈고리 (짝짓기 때 암컷 엄니를 거는 곳)
+        const H = at(kx + (tx - kx) * 0.35 - 0.03, ky + (ty - ky) * 0.35 + s * 0.05);
+        ellipse(r, H[0], H[1], w * 0.6, w * 0.6, 0, shade(p.legs, 0.4), false);
+      }
+    }
+  // 더듬이다리
+  for (const s of [-1, 1]) {
+    // 쉬는 중엔 더듬이다리로 바닥을 번갈아 톡톡
+    const tap = o.idle !== undefined ? Math.max(0, Math.sin(o.idle * 5 + (s > 0 ? Math.PI : 0))) * Math.max(0, Math.sin(o.idle * 0.6)) * 0.06 : 0;
+    const A = at(0.17, s * 0.07), B = at(curled ? 0.25 : 0.42 + tap, s * (curled ? 0.1 : 0.17 - tap));
+    line(r, A[0], A[1], B[0], B[1], p.legs, w);
+    // 성숙 수컷 더듬이다리 끝의 볼록한 생식기관(엠볼러스)
+    if (male) ellipse(r, B[0], B[1], w * 0.9, w * 0.9, 0, shade(p.legs, 0.45), false);
+  }
+  // 수컷은 배가 작고 암컷은 크다
+  const fat = (0.85 + 0.3 * (o.fat ?? 0.5)) * (male ? 0.75 : o.sex === 'female' ? 1.12 : 1) * (dead ? 0.75 : 1); // 죽으면 배가 쪼그라든다
+  const ab = at(-0.42, 0);
+  ellipse(r, ab[0], ab[1], 0.3 * L * fat, 0.25 * L * fat, ang, p.abdomen);
+  // 배 무늬
+  if (L >= 7 && p.pattern !== 'none') {
+    const pc = p.patternColor;
+    const seg = (u0: number, v0: number, u1: number, v1: number) => {
+      const A = at(u0, v0), B = at(u1, v1);
+      line(r, A[0], A[1], B[0], B[1], pc);
+    };
+    if (p.pattern === 'spot') {
+      ellipse(r, ab[0], ab[1], 0.1 * L, 0.08 * L, ang, pc, false);
+    } else if (p.pattern === 'stripe') {
+      for (const k of [-1, 0, 1]) seg(-0.4 + k * 0.09, -0.14 * fat, -0.4 + k * 0.09, 0.14 * fat);
+    } else if (p.pattern === 'chevron') {
+      for (const k of [-1, 0, 1]) {
+        seg(-0.44 + k * 0.09, -0.13 * fat, -0.39 + k * 0.09, 0);
+        seg(-0.39 + k * 0.09, 0, -0.44 + k * 0.09, 0.13 * fat);
+      }
+    } else if (p.pattern === 'tree') {
+      seg(-0.2, 0, -0.6 * fat, 0);
+      for (const k of [0, 1]) {
+        seg(-0.3 - k * 0.12, 0, -0.38 - k * 0.12, -0.12 * fat);
+        seg(-0.3 - k * 0.12, 0, -0.38 - k * 0.12, 0.12 * fat);
+      }
+    }
+  }
+  const ca = at(0, 0);
+  ellipse(r, ca[0], ca[1], 0.23 * L, 0.2 * L, ang, p.carapace);
+  for (const s of [-1, 1]) {
+    const c = at(0.23, s * 0.05);
+    ellipse(r, c[0], c[1], 0.06 * L, 0.05 * L, ang, shade(p.carapace, 0.5), false);
+  }
+  if (sp.horn && L >= 8) ellipse(r, ca[0], ca[1], 0.05 * L, 0.05 * L, 0, shade(p.carapace, 0.45), false);
+  if (L >= 9 && o.pose !== 'exuvia') {
+    const e = at(0.13, 0);
+    r.px(e[0], e[1], [20, 20, 20]);
+  }
+  if (o.eating) {
+    // 엄니 앞에 먹이를 물고 오물오물: 조금씩 작아지고 씹을 때마다 살짝 당겨진다
+    const e = o.eating, size = e.len * (0.4 + 0.6 * e.left);
+    const pull = Math.max(0, Math.sin(e.chew * 6)) * 0.4;
+    const c = at(0.3 + (size * 0.42 - pull) / L, 0);
+    if (e.kind === 'worm') drawWorm(r, c[0], c[1], ang, size, e.chew * 0.5);
+    else drawCricket(r, c[0], c[1], ang, size, false);
+    for (const s of [-1, 1]) {
+      // 더듬이다리로 먹이를 감싼다
+      const A = at(0.17, s * 0.07), B = at(0.3 + (size * 0.3) / L, s * (0.06 + (size * 0.12) / L));
+      line(r, A[0], A[1], B[0], B[1], p.legs, w);
+    }
+  }
+}
+
+const CRICKET: RGB = [138, 104, 58];
+
+export function drawCricket(r: Raster, x: number, y: number, ang: number, len: number, hop: boolean) {
+  const fx = Math.cos(ang), fy = Math.sin(ang);
+  const at = (u: number, v: number): [number, number] => [x + (fx * u - fy * v) * len, y + (fy * u + fx * v) * len];
+  const dark = shade(CRICKET, 0.6);
+  for (const s of [-1, 1]) {
+    // 뒷다리 (뛰는 중이면 쭉 편다)
+    const K = at(-0.1, s * (hop ? 0.25 : 0.35)), F = at(hop ? -0.75 : -0.45, s * (hop ? 0.2 : 0.3));
+    const B = at(0, s * 0.1);
+    line(r, B[0], B[1], K[0], K[1], dark);
+    line(r, K[0], K[1], F[0], F[1], dark);
+    const A0 = at(0.45, s * 0.05), A1 = at(1.2, s * 0.35);
+    line(r, A0[0], A0[1], A1[0], A1[1], dark, 1, 150);
+  }
+  const b = at(-0.05, 0), h = at(0.38, 0);
+  ellipse(r, b[0], b[1], len * 0.42, len * 0.17, ang, CRICKET);
+  ellipse(r, h[0], h[1], len * 0.12, len * 0.13, ang, dark, false);
+}
+
+const WORM: RGB = [214, 162, 74];
+
+/** 밀웜: 마디진 노란 몸이 물결치듯 꿈틀 (t = 시간) */
+export function drawWorm(r: Raster, x: number, y: number, ang: number, len: number, t: number) {
+  const fx = Math.cos(ang), fy = Math.sin(ang);
+  const segs = 7, rad = Math.max(0.7, len * 0.09);
+  for (let k = segs - 1; k >= 0; k--) {
+    const u = 0.5 - k / (segs - 1), v = Math.sin(t * 5 - k * 0.9) * 0.06;
+    const px = x + (fx * u - fy * v) * len, py = y + (fy * u + fx * v) * len;
+    ellipse(r, px, py, rad, rad, ang, k === 0 ? shade(WORM, 0.55) : k % 2 ? WORM : shade(WORM, 0.85), false);
+  }
+}
+
+/** 도트 그림 한 장: 글자 = 색, '.' = 빈칸 */
+function sprite(r: Raster, x: number, y: number, rows: string[], colors: Record<string, RGB>, a = 255, k = 1) {
+  rows.forEach((row, yy) =>
+    [...row].forEach((ch, xx) => {
+      const c = colors[ch];
+      if (c) for (let dy = 0; dy < k; dy++) for (let dx = 0; dx < k; dx++) r.px(x + xx * k + dx, y + yy * k + dy, c, a);
+    }),
+  );
+}
+
+/** 무덤 곁에 놓는 국화 한 송이 */
+export function drawFlower(r: Raster, x: number, y: number) {
+  sprite(r, x - 2, y - 4, ['..w..', '.wyw.', 'wyyyw', '.wyw.', '..w..', '..g..', '.gg..', '..g..'], {
+    w: [242, 240, 230], y: [236, 196, 64], g: [86, 140, 64],
+  });
+}
+
+/** 몸에서 빠져나와 위로 떠오르며 옅어지는 영혼. t = 0~1 */
+export function drawGhost(r: Raster, x: number, y: number, t: number, k: number) {
+  const rows = ['.###.', '#####', '#.#.#', '#####', '#####', '#.#.#'];
+  sprite(r, x - 2.5 * k + Math.sin(t * 12) * k, y - t * 14 * k - 6 * k, rows, { '#': [236, 240, 252] }, Math.round(200 * (1 - t)), k);
+}
+
+export function drawBurrow(r: Raster, x: number, y: number, R: number, peek: boolean, legs: RGB | null) {
+  ellipse(r, x, y, R * 1.45, R * 1.3, 0, [122, 92, 60]);
+  ellipse(r, x, y, R, R * 0.85, 0, [26, 18, 12], false);
+  if (peek && legs) for (const s of [-1, 1]) line(r, x + s * R * 0.3, y - R * 0.5, x + s * R * 0.55, y - R * 1.15, legs, 1);
+}
+
+/** 점마다 고정된 난수 (거미줄이 자라도 이미 깐 실 모양은 그대로) */
+function hash(n: number) {
+  n = Math.imul(n ^ (n >>> 16), 0x45d9f3b);
+  n = Math.imul(n ^ (n >>> 16), 0x45d9f3b);
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+
+/** 실 매트: 거미줄을 뿜어 치지 않고, 걸어 다닌 자취를 따라 가는 실을 여러 겹 깐다.
+ *  도트가 아니라 화면 해상도로 가늘게. px = 화면 배율 */
+export function drawSilk(c: CanvasRenderingContext2D, w: Web, px: number) {
+  const p = w.pts;
+  c.lineWidth = 0.5;
+  c.lineCap = c.lineJoin = 'round';
+  for (let layer = 0; layer < 3; layer++) {
+    c.strokeStyle = `rgba(240,240,248,${layer ? 0.11 : 0.2})`;
+    c.beginPath();
+    // 점 사이를 중간점 곡선으로 이어 부드럽게 (꺾인 직선이 아니라 늘어진 실처럼)
+    let prev: [number, number] | null = null;
+    for (let i = 0; i < p.length; i += 2) {
+      if (p[i]! < 0) {
+        prev = null;
+        continue;
+      }
+      const j = layer * 2.5;
+      const x = p[i]! * px + (hash(w.seed + i * 3 + layer * 100003) - 0.5) * j;
+      const y = p[i + 1]! * px + (hash(w.seed + i * 3 + 1 + layer * 100003) - 0.5) * j;
+      if (!prev) c.moveTo(x, y);
+      else c.quadraticCurveTo(prev[0], prev[1], (prev[0] + x) / 2, (prev[1] + y) / 2);
+      prev = [x, y];
+    }
+    c.stroke();
+  }
+  // 엉킨 가닥: 가까운 자취끼리 가끔 이어져 펠트처럼 된다
+  c.strokeStyle = 'rgba(240,240,248,0.09)';
+  c.beginPath();
+  for (let i = 0; i < p.length; i += 6) {
+    const k = i + 2 * (4 + Math.floor(hash(w.seed ^ (i * 7919)) * 40));
+    if (k >= p.length || p[i]! < 0 || p[k]! < 0) continue;
+    if (Math.hypot(p[i]! - p[k]!, p[i + 1]! - p[k + 1]!) > w.r * 0.7) continue;
+    c.moveTo(p[i]! * px, p[i + 1]! * px);
+    c.quadraticCurveTo(((p[i]! + p[k]!) / 2) * px + 3, ((p[i + 1]! + p[k + 1]!) / 2) * px + 3, p[k]! * px, p[k + 1]! * px);
+  }
+  c.stroke();
+}
+
+export const legColor = (sp: Species, instar: number) => paletteFor(sp, instar).legs;

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'" />
+    <title>Desktop Tarantula</title>
+    <style>
+      html, body { margin: 0; overflow: hidden; background: transparent; user-select: none; font-family: -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; }
+      #c, #w { position: fixed; left: 0; top: 0; image-rendering: pixelated; }
+      #w { pointer-events: none; }
+      #bubble { position: fixed; display: none; transform: translate(-50%, -100%); max-width: 260px; padding: 6px 10px; background: #1d1b18ee; color: #f3ead8;
+        font-size: 12px; line-height: 1.5; border: 2px solid #5a4a36; white-space: pre-line; pointer-events: none; }
+      #picker { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: #0006; }
+      #picker .box { background: #241f1a; color: #f3ead8; border: 3px solid #6b5640; padding: 20px 24px; width: min(980px, 92vw); max-height: 88vh; overflow-y: auto; box-sizing: border-box; box-shadow: 6px 6px 0 #0008; }
+      #picker h1 { margin: 0 0 4px; font-size: 20px; }
+      #picker p.sub { margin: 0 0 14px; color: #c9b99c; font-size: 13px; }
+      #picker .group { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+      #picker .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+      #picker .tabs button { background: #2f2822; color: #c9b99c; border: 2px solid #4a3c2e; padding: 6px 14px; font-size: 13px; cursor: pointer; }
+      #picker .tabs button.on { color: #241f1a; background: #e8b46a; border-color: #e8b46a; font-weight: bold; }
+      #picker h2 { margin: 0 0 8px; font-size: 14px; color: #e8b46a; }
+      #picker .card { display: flex; gap: 10px; align-items: center; padding: 8px; background: #2f2822; border: 2px solid #4a3c2e; cursor: pointer; }
+      #picker .card:hover { border-color: #e8b46a; }
+      #picker .card canvas { width: 110px; height: 110px; flex: none; image-rendering: pixelated; background: #3b322a; }
+      #picker .card b { font-size: 14px; } #picker .card i { color: #a89878; font-size: 11px; }
+      #picker .card .meta { font-size: 11px; color: #c9b99c; margin: 2px 0; } #picker .card .d { font-size: 11px; line-height: 1.45; }
+      #picker .cancel { margin-top: 6px; background: none; color: #c9b99c; border: 2px solid #4a3c2e; padding: 6px 14px; cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <canvas id="w"></canvas>
+    <canvas id="c"></canvas>
+    <div id="bubble"></div>
+    <div id="picker">
+      <div class="box">
+        <h1>타란튤라 입양</h1>
+        <p class="sub">스파이더링 한 마리를 골라 주세요. 귀뚜라미를 먹고 탈피를 거듭하며 성체로 자라요.</p>
+        <div class="tabs"></div>
+        <div class="cols"></div>
+        <button class="cancel">취소</button>
+      </div>
+    </div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
