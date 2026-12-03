@@ -1,6 +1,6 @@
 {
   "name": "desktop-tarantula",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "description": "바탕화면 타란튤라 다마고치",
   "main": "./out/main/index.js",
@@ -13,10 +13,11 @@
     "test": "vitest run",
     "dist:mac": "electron-vite build && electron-builder --mac",
     "dist:win": "electron-vite build && electron-builder --win",
-    "prerelease:mac": "gh release view v$npm_package_version -R Bu-Du-Dak/desktop-tarantula >/dev/null 2>&1 || gh release create v$npm_package_version -R Bu-Du-Dak/desktop-tarantula --title $npm_package_version --notes ''",
+    "prerelease:mac": "gh release list -R Bu-Du-Dak/desktop-tarantula --json tagName --jq '.[].tagName' | grep -qx v$npm_package_version || gh release create v$npm_package_version -R Bu-Du-Dak/desktop-tarantula --title $npm_package_version --notes '' --draft",
     "prerelease:win": "npm run prerelease:mac",
     "release:mac": "electron-vite build && GH_TOKEN=$(gh auth token) electron-builder --mac --publish always",
-    "release:win": "electron-vite build && GH_TOKEN=$(gh auth token) electron-builder --win --publish always"
+    "release:win": "electron-vite build && GH_TOKEN=$(gh auth token) electron-builder --win --publish always",
+    "postrelease:win": "gh release edit v$npm_package_version -R Bu-Du-Dak/desktop-tarantula --draft=false --latest"
   },
   "devDependencies": {
     "@types/node": "^22.20.5",

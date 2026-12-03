@@ -41,8 +41,9 @@ nsis:
   allowToChangeInstallationDirectory: true
 
 # 자동 업데이트: GitHub 릴리스에서 받는다 (npm run release:* 가 올린다)
+# 초안에 다 올린 뒤 postrelease:win 이 공개한다: 올리는 동안 '최신 릴리스'에 파일이 빠진 채 보이지 않게
 publish:
   provider: github
   owner: Bu-Du-Dak
   repo: desktop-tarantula
-  releaseType: release
+  releaseType: draft

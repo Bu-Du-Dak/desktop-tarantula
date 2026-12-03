@@ -98,6 +98,14 @@ curl -fsSL https://raw.githubusercontent.com/Bu-Du-Dak/desktop-tarantula/main/in
 
 ## 변경 내역
 
+### 1.1.1
+- 탈피 준비 중인 사나운 버로우성이 막아 둔 굴에서 튀어나오지 않음
+- 탈피 전후 굴 속에서 가끔 거미가 한순간 비치던 깜빡임 수정
+- 거미가 마우스 밑에서 비켜나도 빈 곳 클릭이 막혀 있던 문제 수정
+- 먹는 도중 앱을 끄면 그 먹이는 다 먹은 걸로 저장
+- 화면이 작아지면 밖으로 밀려난 탈피 껍질·찌꺼기를 화면 안으로
+- 릴리스는 초안에 파일을 다 올린 뒤 공개 (올리는 동안 설치·업데이트가 실패하지 않게)
+
 ### 1.1.0
 - 종마다 다른 **걸음**(느긋·꾸준·쏜살)과 **성격**(온순·겁 많음·사나움·털 날림). 마우스를 가까이 대면 가끔 성격대로 반응
 - 사나운 종의 위협 자세: 몸을 높이 들고 앞다리를 V자로 치켜들며, 더 다가가면 앞으로 내리침
@@ -125,8 +133,8 @@ npm run dev:fast   # 빠른 성장: 하루 = 2분
 npm test
 npm run dist:mac   # release/ 에 Mac dmg (arm64, x64)
 npm run dist:win   # release/ 에 Windows 설치 파일
-npm run release:mac   # GitHub 릴리스에 올리기 (설치한 앱이 자동 업데이트로 받아 감)
-npm run release:win
+npm run prerelease:mac && npm run release:mac && npm run release:win
+                   # 초안 릴리스에 올린 뒤 공개 (설치한 앱이 자동 업데이트로 받아 감)
 ```
 
 개발 실행에서는 거미 아이콘 메뉴에 **개발: 다음 탈피**, **개발: 수명 1분 남기기** 가 생깁니다.

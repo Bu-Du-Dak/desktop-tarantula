@@ -82,7 +82,17 @@ function bubble(text: string, x = m.x, y = m.y - span() * 0.6) {
 // ---- 저장 ----
 const snapshot = () => JSON.stringify({ ...save!, pos: { x: m.x, y: m.y }, savedAt: Date.now() });
 const persist = () => save && api.save(snapshot());
-addEventListener('beforeunload', () => save && api.saveSync(snapshot()));
+// 화면이 작아지면(외부 모니터 → 노트북) 밖에 남은 껍질·찌꺼기는 안으로 당기고, 밖의 거미줄은 걷는다
+addEventListener('resize', () => {
+  if (!save) return;
+  for (const o of [...save.molts, ...save.boluses]) Object.assign(o, { x: clamp(o.x, 3, W - 3), y: clamp(o.y, 3, H - 3) });
+  save.webs = save.webs.filter((w) => w.x < W && w.y < H);
+});
+addEventListener('beforeunload', () => {
+  if (!save) return;
+  if (m.mode === 'eat' || m.mode === 'carry') eat(save); // 먹던 중에 꺼지면 그 먹이는 다 먹은 걸로 친다
+  api.saveSync(snapshot());
+});
 setInterval(persist, 15_000);
 
 // ---- 행동 ----
@@ -118,6 +128,7 @@ function decide() {
   if (isOld(s, Date.now(), DAY) && Math.random() < 0.6) return rest(rand(60, 180));
   if (s.phase !== 'normal') {
     const h = home();
+    if (kind() === 'fossorial' && dist(m, h) < 1.5) return hide(rand(60, 180)); // 이미 굴 속: 걷기 시작하며 잠깐 보이지 않게
     return walkTo(h.x, h.y, () => (kind() === 'fossorial' ? hide(rand(60, 180)) : rest(rand(60, 180))));
   }
   const q = Math.random();
@@ -212,11 +223,10 @@ function react() {
   if (now < calmUntil) return;
   if (m.hidden) {
     // 굴 속의 사나운 녀석은 입구를 건드리면 튀어나와 위협한다. 나머지는 더 깊이 숨는다
-    if (sp().temper !== 'defensive' || dist(cursor, burrow()) > span() * 0.7 + 10) return;
-    if (!moody(now)) return;
-    return void Object.assign(m, { mode: 'threat', t: rand(2.5, 4), actT: 0, hidden: false, prey: undefined });
-  }
-  if (dist(cursor, m) > span() * 0.7 + 8 || !moody(now)) return;
+    // 탈피 준비 중엔 입구를 막고 나오지 않는다
+    if (s.phase !== 'normal' || sp().temper !== 'defensive' || dist(cursor, burrow()) > span() * 0.7 + 10 || !moody(now)) return;
+    m.hidden = false;
+  } else if (dist(cursor, m) > span() * 0.7 + 8 || !moody(now)) return;
   const away = Math.atan2(m.y - cursor.y, m.x - cursor.x);
   const to = (d: number) => [clamp(m.x + Math.cos(away) * d, 4, W - 4), clamp(m.y + Math.sin(away) * d, 4, H - 4)] as const;
   switch (sp().temper) {
@@ -673,6 +683,8 @@ function loop() {
   }
   moveFoods(dt);
   moveHairs(dt);
+  // 마우스가 가만히 있어도 거미가 그 아래로 오가면 클릭을 받을지 다시 정한다 (안 그러면 빈 곳 클릭이 먹힌다)
+  if (pickerEl.style.display !== 'flex' && !drag) setInteractive(!!hitTest(cursor.x, cursor.y));
   render();
   // 가만히 쉴 땐 천천히 돌려 CPU를 아낀다
   const busy = foods.length || hairs.length || deathAnim > performance.now() / 1000 - 8 || ['walk', 'web', 'stalk', 'lunge', 'flee', 'threat', 'kick', 'carry'].includes(m.mode);
