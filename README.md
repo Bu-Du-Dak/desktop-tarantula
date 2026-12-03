@@ -10,7 +10,13 @@
 
 ## 설치
 
-[Releases](../../releases/latest)에서 내 컴퓨터에 맞는 파일을 받으세요.
+**Mac은 터미널에 한 줄**이면 끝납니다 (내 Mac에 맞는 최신 버전을 받아 확인 후 응용 프로그램 폴더에 설치하고 실행, 경고 창 없음):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Bu-Du-Dak/desktop-tarantula/main/install.sh | bash
+```
+
+직접 받으려면 [Releases](../../releases/latest)에서 내 컴퓨터에 맞는 파일을 받으세요.
 
 | 컴퓨터 | 파일 |
 |---|---|
