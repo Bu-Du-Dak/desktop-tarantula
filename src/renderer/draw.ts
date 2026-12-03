@@ -98,6 +98,8 @@ export interface SpiderOpts {
   fat?: number;
   /** 입에 문 먹이. left = 남은 양 1→0, chew = 씹는 시간(초) */
   eating?: { kind: 'cricket' | 'worm'; len: number; left: number; chew: number };
+  /** 마우스에 반응: threat 앞다리 들고 엄니 드러냄, kick 뒷다리로 배 털을 긁어 날림. t = 시작 뒤 시간(초) */
+  act?: { kind: 'threat' | 'kick'; t: number };
 }
 
 const LEG_ANG = [0.62, 1.22, 1.85, 2.5];
@@ -134,6 +136,7 @@ export function drawSpider(r: Raster, sp: Species, instar: number, L: number, x:
   const dead = o.pose === 'dead';
   const curled = o.pose === 'curled' || dead;
   const male = o.sex === 'male';
+  const threat = o.act?.kind === 'threat' && !curled;
 
   // 다리 4쌍: 넓적다리 → 무릎에서 꺾여 발끝
   for (const s of [-1, 1])
@@ -143,10 +146,11 @@ export function drawSpider(r: Raster, sp: Species, instar: number, L: number, x:
       const fidget = o.idle !== undefined && i === 0 ? Math.max(0, Math.sin(o.idle * 0.9 + s * 2)) ** 6 * 0.25 : 0;
       // 다리를 들면 위에서 볼 때 짧아 보이고 무릎이 더 굽는다
       // 성숙 수컷은 다리가 길쭉하다
-      const len = LEG_LEN[i]! * (dead ? 0.36 : curled ? 0.45 : male ? 1.15 : 1) * (1 - 0.16 * lift);
-      const a1 = LEG_ANG[i]! - swing - fidget;
+      let len = LEG_LEN[i]! * (dead ? 0.36 : curled ? 0.45 : male ? 1.15 : 1) * (1 - 0.16 * lift);
+      let a1 = LEG_ANG[i]! - swing - fidget;
       // 데스컬: 무릎만 몸 밖으로 삐죽, 발끝은 몸 아래로 접혀 들어간다
-      const a2 = dead ? a1 + 2.7 : curled ? a1 + 1.3 : a1 + (i < 2 ? -0.35 : 0.35) * (1 + lift);
+      let a2 = dead ? a1 + 2.7 : curled ? a1 + 1.3 : a1 + (i < 2 ? -0.35 : 0.35) * (1 + lift);
+      if (o.act && !curled) [len, a1, a2] = actLeg(o.act, i, s, len, a1, a2);
       const [bx, by] = [0.04 - i * 0.05, s * 0.09];
       const kx = bx + Math.cos(a1) * len * 0.45, ky = by + s * Math.sin(a1) * len * 0.45;
       const tx = kx + Math.cos(a2) * len * 0.55, ty = ky + s * Math.sin(a2) * len * 0.55;
@@ -166,7 +170,7 @@ export function drawSpider(r: Raster, sp: Species, instar: number, L: number, x:
   for (const s of [-1, 1]) {
     // 쉬는 중엔 더듬이다리로 바닥을 번갈아 톡톡
     const tap = o.idle !== undefined ? Math.max(0, Math.sin(o.idle * 5 + (s > 0 ? Math.PI : 0))) * Math.max(0, Math.sin(o.idle * 0.6)) * 0.06 : 0;
-    const A = at(0.17, s * 0.07), B = at(curled ? 0.25 : 0.42 + tap, s * (curled ? 0.1 : 0.17 - tap));
+    const A = at(0.17, s * 0.07), B = at(curled ? 0.25 : threat ? 0.38 : 0.42 + tap, s * (curled ? 0.1 : threat ? 0.26 : 0.17 - tap));
     line(r, A[0], A[1], B[0], B[1], p.legs, w);
     // 성숙 수컷 더듬이다리 끝의 볼록한 생식기관(엠볼러스)
     if (male) ellipse(r, B[0], B[1], w * 0.9, w * 0.9, 0, shade(p.legs, 0.45), false);
@@ -204,6 +208,14 @@ export function drawSpider(r: Raster, sp: Species, instar: number, L: number, x:
   for (const s of [-1, 1]) {
     const c = at(0.23, s * 0.05);
     ellipse(r, c[0], c[1], 0.06 * L, 0.05 * L, ang, shade(p.carapace, 0.5), false);
+  }
+  if (threat) {
+    // 엄니를 앞으로 드러낸다
+    for (const s of [-1, 1]) {
+      const C = at(0.27, s * 0.08), F = at(0.38, s * 0.02);
+      ellipse(r, C[0], C[1], 0.05 * L, 0.04 * L, ang, shade(p.carapace, 0.6), false);
+      line(r, C[0], C[1], F[0], F[1], FANG, Math.max(1, w - 1));
+    }
   }
   if (sp.horn && L >= 8) ellipse(r, ca[0], ca[1], 0.05 * L, 0.05 * L, 0, shade(p.carapace, 0.45), false);
   if (L >= 9 && o.pose !== 'exuvia') {
@@ -333,3 +345,19 @@ export function drawSilk(c: CanvasRenderingContext2D, w: Web, px: number) {
 }
 
 export const legColor = (sp: Species, instar: number) => paletteFor(sp, instar).legs;
+
+const FANG: RGB = [24, 16, 14];
+
+/** 마우스 반응 자세의 다리 (len, 넓적다리 각, 정강이 각) */
+function actLeg(act: NonNullable<SpiderOpts['act']>, i: number, s: number, len: number, a1: number, a2: number): [number, number, number] {
+  if (act.kind === 'threat') {
+    // 앞 두 쌍을 번쩍 들어 앞으로 벌린다: 위에서 보면 짧아 보이고 끝이 살랑인다. 뒷다리는 넓게 버틴다
+    if (i >= 2) return [len, a1 + 0.12, a2];
+    const up = i === 0 ? 0.5 : 1.0, wave = Math.sin(act.t * 3 + s + i) * 0.08;
+    return [len * 0.85, up + wave, up - (i === 0 ? 0.75 : 0.4) + wave];
+  }
+  // kick: 뒷다리 한 쌍이 번갈아 배를 긁어 내린다
+  if (i !== 3) return [len, a1, a2];
+  const k = Math.sin(act.t * 16 + (s > 0 ? Math.PI : 0));
+  return [len, 2.85 + k * 0.2, 3.7 + k * 0.4];
+}

@@ -1,6 +1,6 @@
 import type { TaraApi } from '../preload';
 import { ADULT, isOld, lifespanDays, matureMale, randomSex, sexKnown, bodyLen, cricketLen, DAY_MS, eat, eatSec, feedsNeeded, legSpan, newSave, realCm, stageName, step, wantsFood, type Save, type SimEvent, type Web, WEB_MAX_PTS } from '../shared/sim';
-import { KIND_NAME, SPECIES, SPECIES_LIST, type Kind } from '../shared/species';
+import { KIND_NAME, TEMPER_NAME, SPECIES, SPECIES_LIST, type Kind } from '../shared/species';
 import { drawBurrow, drawCricket, drawFlower, drawGhost, drawSilk, drawWorm, drawSpider, legColor, Raster } from './draw';
 
 declare global {
@@ -54,11 +54,13 @@ const FOOD_NAME: Record<FoodKind, string> = { cricket: '귀뚜라미', worm: '�
 interface Prey { kind: FoodKind; x: number; y: number; ang: number; len: number; t: number; air: number; vx: number; vy: number }
 /** 먹는 데 걸리는 시간(초) */
 let foods: Prey[] = [];
-type Mode = 'rest' | 'walk' | 'web' | 'stalk' | 'lunge' | 'eat' | 'hide';
+type Mode = 'rest' | 'walk' | 'web' | 'stalk' | 'lunge' | 'eat' | 'hide' | 'flee' | 'threat' | 'kick';
 const m = {
   x: 0, y: 0, ang: 0, gait: 0, mode: 'rest' as Mode, t: 3, tx: 0, ty: 0,
   then: undefined as (() => void) | undefined, prey: undefined as Prey | undefined,
   web: undefined as Web | undefined, eating: undefined as { kind: FoodKind; len: number } | undefined, hidden: false,
+  /** 걸음 리듬: pause 동안 멈칫, burst 동안 움직임. actT = 마우스 반응 자세가 시작된 뒤 시간 */
+  pause: 0, burst: 0, actT: 0,
 };
 
 const sp = () => SPECIES[save!.speciesId]!;
@@ -170,6 +172,63 @@ function moveToward(tx: number, ty: number, spd: number, dt: number, turn = 4): 
   return false;
 }
 
+/** 종마다 걷는 리듬: 느긋한 종은 몇 걸음마다 멈칫, 예민한 종은 짧게 쏜살같이 달리고 멈춘다 */
+function walkSpd(spd: number, dt: number) {
+  const style = sp().walk;
+  if (style === 'steady') return spd;
+  if (m.pause > 0) {
+    m.pause -= dt;
+    return 0;
+  }
+  if ((m.burst -= dt) <= 0) {
+    m.pause = style === 'dart' ? rand(0.5, 2) : rand(0.3, 1);
+    m.burst = style === 'dart' ? rand(0.3, 0.8) : rand(0.8, 2);
+  }
+  return style === 'dart' ? spd * 2.2 : spd * 0.8;
+}
+
+// ---- 마우스 반응 ----
+let cursor = { x: -1e4, y: -1e4 };
+let calmUntil = 0;
+let hairs: { x: number; y: number; vx: number; vy: number; life: number }[] = [];
+
+/** 마우스가 거미 가까이 오면 종의 성격대로 반응한다. 한 번 반응하면 몇 초는 무시 */
+function react() {
+  const s = save;
+  if (!s || m.hidden || (s.phase !== 'normal' && s.phase !== 'premolt')) return;
+  if (!['rest', 'walk', 'web', 'stalk'].includes(m.mode)) return;
+  const now = performance.now() / 1000;
+  if (now < calmUntil || dist(cursor, m) > span() * 0.7 + 8) return;
+  calmUntil = now + rand(5, 9);
+  const away = Math.atan2(m.y - cursor.y, m.x - cursor.x);
+  const to = (d: number) => [clamp(m.x + Math.cos(away) * d, 4, W - 4), clamp(m.y + Math.sin(away) * d, 4, H - 4)] as const;
+  switch (sp().temper) {
+    case 'skittish': {
+      const [x, y] = to(span() * 3 + 40);
+      return void Object.assign(m, { mode: 'flee', tx: x, ty: y, prey: undefined });
+    }
+    case 'calm': {
+      const [x, y] = to(span() + 15);
+      return walkTo(x, y, () => rest(rand(8, 20)));
+    }
+    case 'defensive':
+      return void Object.assign(m, { mode: 'threat', t: rand(2.5, 4), actT: 0, prey: undefined });
+    case 'kicker':
+      return void Object.assign(m, { mode: 'kick', t: rand(1.5, 2.5), actT: 0, prey: undefined });
+  }
+}
+
+function moveHairs(dt: number) {
+  for (const h of hairs) {
+    h.x += h.vx * dt;
+    h.y += h.vy * dt;
+    h.vx *= 1 - dt * 1.5;
+    h.vy *= 1 - dt * 1.5;
+    h.life -= dt * 0.8;
+  }
+  hairs = hairs.filter((h) => h.life > 0);
+}
+
 function think(dt: number) {
   const s = save!;
   if (s.phase === 'molting' || s.phase === 'dead') return; // 뒤집혀 꼼짝 않는다
@@ -178,7 +237,7 @@ function think(dt: number) {
   switch (m.mode) {
     case 'walk':
       if (huntCheck()) break;
-      if (moveToward(m.tx, m.ty, spd, dt)) {
+      if (moveToward(m.tx, m.ty, walkSpd(spd, dt), dt)) {
         const f = m.then;
         rest(5);
         m.then = undefined;
@@ -235,6 +294,33 @@ function think(dt: number) {
         rest(rand(30, 90));
       }
       break;
+    case 'flee':
+      // 후다닥: 평소의 몇 배로 튀어 달아났다가 그 자리에 얼어붙는다
+      if (moveToward(m.tx, m.ty, spd * 3, dt, 10)) rest(rand(4, 10));
+      break;
+    case 'threat':
+    case 'kick': {
+      m.actT += dt;
+      // 위협은 마우스를 마주 보고, 털 날리기는 엉덩이를 마우스 쪽으로 돌린다
+      const face = Math.atan2(cursor.y - m.y, cursor.x - m.x) + (m.mode === 'kick' ? Math.PI : 0);
+      const turn = clamp(wrap(face - m.ang), -5 * dt, 5 * dt);
+      m.ang += turn;
+      m.gait += Math.abs(turn) * 3;
+      if (m.mode === 'kick' && m.actT > 0.3) {
+        // 배 끝에서 털이 마우스 쪽으로 흩날린다
+        for (let n = Math.random() * dt * 40; n > 0; n--) {
+          const a = m.ang + Math.PI + rand(-0.6, 0.6), v = rand(10, 24);
+          hairs.push({ x: m.x - Math.cos(m.ang) * L() * 0.7, y: m.y - Math.sin(m.ang) * L() * 0.7, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1 });
+        }
+      }
+      if ((m.t -= dt) <= 0) {
+        // 사나운 버로우성은 굴로 돌아가고, 털 날린 녀석은 슬금슬금 자리를 뜬다
+        if (kind() === 'fossorial' && !matureMale(s)) walkTo(burrow().x, burrow().y, () => hide(rand(30, 90)));
+        else if (m.mode === 'kick') walkTo(m.x - Math.cos(m.ang) * (span() + 20), m.y - Math.sin(m.ang) * (span() + 20), () => rest(rand(8, 20)));
+        else rest(rand(5, 15));
+      }
+      break;
+    }
   }
   m.x = clamp(m.x, 2, W - 2);
   m.y = clamp(m.y, 2, H - 2);
@@ -392,6 +478,8 @@ function setInteractive(on: boolean) {
   interactive = on;
 }
 addEventListener('mousemove', (e) => {
+  cursor = { x: e.clientX / PIX, y: e.clientY / PIX };
+  if (pickerEl.style.display !== 'flex' && !drag) react();
   if (pickerEl.style.display === 'flex' || drag) return setInteractive(true);
   const hit = hitTest(e.clientX / PIX, e.clientY / PIX);
   setInteractive(!!hit);
@@ -473,7 +561,7 @@ function adopt(id: string) {
       const speed = x.growth <= 0.9 ? '빠름' : x.growth >= 1.5 ? '느림' : '보통';
       const app = x.appetite >= 1.3 ? '대식가' : x.appetite <= 0.7 ? '소식가' : '보통';
       const info = document.createElement('div');
-      info.innerHTML = `<b></b><br><i></i><div class="meta">다리 최대 ${x.legSpanCm}cm · 성장 ${speed} · 먹성 ${app}</div><div class="d"></div>`;
+      info.innerHTML = `<b></b><br><i></i><div class="meta">다리 최대 ${x.legSpanCm}cm · 성장 ${speed} · 먹성 ${app} · 성격 ${TEMPER_NAME[x.temper]}</div><div class="d"></div>`;
       info.querySelector('b')!.textContent = x.name;
       info.querySelector('i')!.textContent = x.sci;
       info.querySelector('.d')!.textContent = x.desc;
@@ -502,7 +590,11 @@ function render() {
   if (save && (!m.hidden || save.phase === 'dead')) {
     const s = save, dead = s.phase === 'dead';
     if (dead) drawFlower(r, m.x + L() * 0.9, m.y + L() * 0.5);
-    drawSpider(r, sp(), s.instar, L(), m.x, m.y, m.ang, {
+    // 위협 중 마우스가 코앞이면 앞으로 툭툭 내려친다
+    const act = m.mode === 'threat' || m.mode === 'kick' ? { kind: m.mode, t: m.actT } : undefined;
+    const jab = m.mode === 'threat' && dist(cursor, m) < span() * 0.6 ? Math.max(0, Math.sin(m.actT * 6)) ** 6 * L() * 0.3 : 0;
+    drawSpider(r, sp(), s.instar, L(), m.x + Math.cos(m.ang) * jab, m.y + Math.sin(m.ang) * jab, m.ang, {
+      act,
       gait: dead || m.mode === 'rest' || m.mode === 'eat' || m.mode === 'hide' ? undefined : m.gait,
       idle: !dead && (m.mode === 'rest' || m.mode === 'eat') ? now : undefined,
       pose: dead ? 'dead' : s.phase === 'molting' ? 'curled' : 'normal',
@@ -512,6 +604,7 @@ function render() {
       eating: m.mode === 'eat' && m.eating ? { ...m.eating, left: m.t / eatSec(sp()), chew: now } : undefined,
     });
   }
+  for (const h of hairs) r.px(h.x, h.y, [236, 226, 204], Math.round(220 * h.life));
   // 죽은 직후 8초 동안 영혼이 떠오른다
   const ghostT = (now - deathAnim) / 8;
   if (save && deathAnim >= 0 && ghostT < 1) drawGhost(r, m.x, m.y, ghostT, Math.max(1, Math.round(L() / 9)));
@@ -537,9 +630,10 @@ function loop() {
     think(dt);
   }
   moveFoods(dt);
+  moveHairs(dt);
   render();
   // 가만히 쉴 땐 천천히 돌려 CPU를 아낀다
-  const busy = foods.length || deathAnim > performance.now() / 1000 - 8 || ['walk', 'web', 'stalk', 'lunge'].includes(m.mode);
+  const busy = foods.length || hairs.length || deathAnim > performance.now() / 1000 - 8 || ['walk', 'web', 'stalk', 'lunge', 'flee', 'threat', 'kick'].includes(m.mode);
   setTimeout(loop, busy ? 40 : 120);
 }
 
