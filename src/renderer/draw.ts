@@ -99,7 +99,7 @@ export interface SpiderOpts {
   /** 입에 문 먹이. left = 남은 양 1→0, chew = 씹는 시간(초) */
   eating?: { kind: 'cricket' | 'worm'; len: number; left: number; chew: number };
   /** 마우스에 반응: threat 앞다리 들고 엄니 드러냄, kick 뒷다리로 배 털을 긁어 날림. t = 시작 뒤 시간(초) */
-  act?: { kind: 'threat' | 'kick'; t: number };
+  act?: { kind: 'threat' | 'kick'; t: number; strike?: number };
 }
 
 const LEG_ANG = [0.62, 1.22, 1.85, 2.5];
@@ -178,7 +178,7 @@ export function drawSpider(r: Raster, sp: Species, instar: number, L: number, x:
     if (male) ellipse(r, B[0], B[1], w * 0.9, w * 0.9, 0, shade(p.legs, 0.45), false);
   }
   // 수컷은 배가 작고 암컷은 크다
-  const fat = (0.85 + 0.3 * (o.fat ?? 0.5)) * (male ? 0.75 : o.sex === 'female' ? 1.12 : 1) * (dead ? 0.75 : 1); // 죽으면 배가 쪼그라든다
+  const fat = (0.85 + 0.3 * (o.fat ?? 0.5)) * (male ? 0.75 : o.sex === 'female' ? 1.12 : 1) * (dead ? 0.75 : 1) * (threat ? 0.85 : 1); // 죽으면 배가 쪼그라든다, 위협할 땐 배가 아래로 기울어 작아 보인다
   const ab = at(-0.42, 0);
   ellipse(r, ab[0], ab[1], 0.3 * L * fat, 0.25 * L * fat, ang, p.abdomen);
   // 배 무늬
@@ -205,7 +205,7 @@ export function drawSpider(r: Raster, sp: Species, instar: number, L: number, x:
       }
     }
   }
-  const ca = at(0, 0), rear = threat ? 1.15 : 1; // 위협할 땐 몸 앞쪽을 들어 머리가슴이 크고 밝아 보인다
+  const ca = at(0, 0), rear = threat ? 1.25 : 1; // 위협할 땐 몸 앞쪽을 들어 머리가슴이 크고 밝아 보인다
   ellipse(r, ca[0], ca[1], 0.23 * L * rear, 0.2 * L * rear, ang, threat ? shade(p.carapace, 1.2) : p.carapace);
   for (const s of [-1, 1]) {
     const c = at(0.23, s * 0.05);
@@ -355,9 +355,10 @@ function actLeg(act: NonNullable<SpiderOpts['act']>, i: number, s: number, len: 
   if (act.kind === 'threat') {
     // 앞 두 쌍을 번쩍 들어 앞으로 벌린다: 위에서 보면 짧아 보이고 끝이 살랑인다. 뒷다리는 넓게 버틴다
     if (i >= 2) return [len, a1 + 0.12, a2];
-    // 앞 두 쌍을 앞으로 쭉 뻗어 V자로 벌린다 (위에서 보면 팔을 치켜든 모양)
-    const wave = Math.sin(act.t * 4 + s + i) * 0.12;
-    return i === 0 ? [len * 1.05, 0.3 + wave, 0.12 + wave] : [len * 0.95, 0.8 + wave, 0.6 + wave];
+    // 몸 앞쪽을 높이 들고 앞 두 쌍을 크게 V자로 치켜든다. strike: 앞으로 내리치는 순간 (다리가 모이며 앞으로 쭉)
+    const st = act.strike ?? 0, wave = Math.sin(act.t * 4 + s + i) * 0.1 * (1 - st);
+    const [l0, a0, b0] = i === 0 ? [1.3, 0.6, 0.38] : [1.1, 1.1, 0.88];
+    return [len * (l0 + 0.15 * st), a0 * (1 - 0.7 * st) + wave, b0 * (1 - 0.9 * st) + wave];
   }
   // kick: 뒷다리 한 쌍이 번갈아 배를 긁어 내린다
   if (i !== 3) return [len, a1, a2];

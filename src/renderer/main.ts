@@ -612,8 +612,9 @@ function render() {
     const s = save, dead = s.phase === 'dead';
     if (dead) drawFlower(r, m.x + L() * 0.9, m.y + L() * 0.5);
     // 위협 중 마우스가 코앞이면 앞으로 툭툭 내려친다
-    const act = m.mode === 'threat' || m.mode === 'kick' ? { kind: m.mode, t: m.actT } : undefined;
-    const jab = m.mode === 'threat' && dist(cursor, m) < span() * 0.6 ? Math.max(0, Math.sin(m.actT * 6)) ** 6 * L() * 0.3 : 0;
+    const strike = m.mode === 'threat' && dist(cursor, m) < span() * 0.9 ? Math.max(0, Math.sin(m.actT * 5)) ** 4 : 0;
+    const act = m.mode === 'threat' || m.mode === 'kick' ? { kind: m.mode, t: m.actT, strike } : undefined;
+    const jab = strike * L() * 0.35;
     drawSpider(r, sp(), s.instar, L(), m.x + Math.cos(m.ang) * jab, m.y + Math.sin(m.ang) * jab, m.ang, {
       act,
       gait: dead || m.mode === 'rest' || m.mode === 'eat' || m.mode === 'hide' ? undefined : m.gait,
