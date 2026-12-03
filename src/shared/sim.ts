@@ -26,6 +26,8 @@ export interface Save {
   phase: Phase;
   phaseUntil: number;
   molts: Molt[];
+  /** 먹고 남은 찌꺼기 덩어리 (사육자가 치워 줘야 한다) */
+  boluses: { x: number; y: number; r: number }[];
   webs: Web[];
   pos: { x: number; y: number };
   savedAt: number;
@@ -36,7 +38,7 @@ export interface Save {
 export function newSave(speciesId: string, now: number, pos: { x: number; y: number }, sex: Sex = 'female'): Save {
   return {
     v: 1, speciesId, sex, diesAt: null, instar: 1, fed: 0, lastMoltAt: now, hunger: 0.5,
-    phase: 'normal', phaseUntil: 0, molts: [], webs: [], pos, savedAt: now,
+    phase: 'normal', phaseUntil: 0, molts: [], boluses: [], webs: [], pos, savedAt: now,
   };
 }
 

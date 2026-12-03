@@ -295,10 +295,23 @@ export function drawGhost(r: Raster, x: number, y: number, t: number, k: number)
   sprite(r, x - 2.5 * k + Math.sin(t * 12) * k, y - t * 14 * k - 6 * k, rows, { '#': [236, 240, 252] }, Math.round(200 * (1 - t)), k);
 }
 
-export function drawBurrow(r: Raster, x: number, y: number, R: number, peek: boolean, legs: RGB | null) {
+export function drawBurrow(r: Raster, x: number, y: number, R: number, peek: boolean, legs: RGB | null, sealed = false) {
   ellipse(r, x, y, R * 1.45, R * 1.3, 0, [122, 92, 60]);
   ellipse(r, x, y, R, R * 0.85, 0, [26, 18, 12], false);
+  if (sealed) {
+    // 탈피 전후엔 입구를 거미줄로 막아 둔다
+    ellipse(r, x, y, R * 0.95, R * 0.8, 0, [196, 190, 178], false);
+    for (const k of [-0.5, 0, 0.5]) line(r, x - R * 0.9, y + k * R * 0.7, x + R * 0.9, y - k * R * 0.5, [228, 224, 214], 1);
+    return;
+  }
   if (peek && legs) for (const s of [-1, 1]) line(r, x + s * R * 0.3, y - R * 0.5, x + s * R * 0.55, y - R * 1.15, legs, 1);
+}
+
+/** 먹고 남은 찌꺼기(볼루스): 씹어 뭉친 거무스름한 덩어리에 다리 조각이 삐죽 */
+export function drawBolus(r: Raster, x: number, y: number, R: number) {
+  ellipse(r, x, y, R, R * 0.85, 0, [128, 106, 80]);
+  line(r, x - R * 0.3, y, x - R * 1.5, y - R * 0.7, [70, 55, 40], Math.max(1, Math.round(R * 0.3)));
+  line(r, x + R * 0.2, y + R * 0.3, x + R * 1.3, y + R * 1.0, [70, 55, 40], Math.max(1, Math.round(R * 0.3)));
 }
 
 /** 점마다 고정된 난수 (거미줄이 자라도 이미 깐 실 모양은 그대로) */

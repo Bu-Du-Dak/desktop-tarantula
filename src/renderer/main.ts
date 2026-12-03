@@ -1,7 +1,7 @@
 import type { TaraApi } from '../preload';
 import { ADULT, isOld, lifespanDays, matureMale, randomSex, sexKnown, bodyLen, cricketLen, DAY_MS, eat, eatSec, feedsNeeded, legSpan, newSave, realCm, stageName, step, wantsFood, type Save, type SimEvent, type Web, WEB_MAX_PTS } from '../shared/sim';
 import { KIND_NAME, TEMPER_NAME, SPECIES, SPECIES_LIST, type Kind } from '../shared/species';
-import { drawBurrow, drawCricket, drawFlower, drawGhost, drawSilk, drawWorm, drawSpider, legColor, Raster } from './draw';
+import { drawBolus, drawBurrow, drawCricket, drawFlower, drawGhost, drawSilk, drawWorm, drawSpider, legColor, Raster } from './draw';
 
 declare global {
   interface Window { tara: TaraApi }
@@ -54,7 +54,7 @@ const FOOD_NAME: Record<FoodKind, string> = { cricket: '귀뚜라미', worm: '�
 interface Prey { kind: FoodKind; x: number; y: number; ang: number; len: number; t: number; air: number; vx: number; vy: number }
 /** 먹는 데 걸리는 시간(초) */
 let foods: Prey[] = [];
-type Mode = 'rest' | 'walk' | 'web' | 'stalk' | 'lunge' | 'eat' | 'hide' | 'flee' | 'threat' | 'kick';
+type Mode = 'rest' | 'walk' | 'web' | 'stalk' | 'lunge' | 'eat' | 'hide' | 'flee' | 'threat' | 'kick' | 'carry';
 const m = {
   x: 0, y: 0, ang: 0, gait: 0, mode: 'rest' as Mode, t: 3, tx: 0, ty: 0,
   then: undefined as (() => void) | undefined, prey: undefined as Prey | undefined,
@@ -301,15 +301,27 @@ function think(dt: number) {
       moveToward(m.prey!.x, m.prey!.y, spd * 4, dt, 12);
       if (dist(m, m.prey!) < L() * 0.7 + m.prey!.len * 0.5) {
         foods = foods.filter((c) => c !== m.prey);
-        Object.assign(m, { mode: 'eat', t: eatSec(sp()), eating: { kind: m.prey!.kind, len: m.prey!.len }, prey: undefined });
+        const got = { kind: m.prey!.kind, len: m.prey!.len }, h = home();
+        // 버로우성은 굴로, 나무위성은 제 거미줄 은신처로 물고 가서 먹는다. 배회성은 그 자리에서
+        if (kind() !== 'terrestrial' && dist(m, h) > 6) Object.assign(m, { mode: 'carry', eating: got, prey: undefined, tx: h.x, ty: h.y });
+        else Object.assign(m, { mode: 'eat', t: eatSec(sp()), eating: got, prey: undefined });
       }
       break;
     case 'eat':
       if ((m.t -= dt) <= 0) {
         eat(s);
+        // 다 먹고 남은 찌꺼기를 뭉쳐 버린다. 굴 속에서 먹었으면 입구 밖으로 내놓는다
+        const b = m.hidden ? { x: burrow().x - span() * 0.4 - rand(3, 10), y: burrow().y - rand(0, 8) } : { x: m.x + Math.cos(m.ang) * L() * 0.6, y: m.y + Math.sin(m.ang) * L() * 0.6 };
+        s.boluses.push({ x: clamp(b.x, 3, W - 3), y: clamp(b.y, 3, H - 3), r: Math.max(2.5, (m.eating?.len ?? 4) * 0.35) });
+        if (s.boluses.length > 10) s.boluses.shift();
         persist();
-        rest(rand(30, 90));
+        if (m.hidden) hide(rand(20, 60));
+        else rest(rand(30, 90));
       }
+      break;
+    case 'carry':
+      // 먹이를 문 채 집으로. 굴에 닿으면 들어가서 먹는다
+      if (moveToward(m.tx, m.ty, spd * 0.7, dt)) Object.assign(m, { mode: 'eat', t: eatSec(sp()), hidden: kind() === 'fossorial' });
       break;
     case 'flee':
       // 후다닥: 평소의 몇 배로 튀어 달아났다가 그 자리에 얼어붙는다
@@ -409,7 +421,7 @@ function statusLines(): string[] {
   if (!save) return ['아직 입양한 타란튤라가 없어요'];
   const s = save, x = sp();
   const phase = {
-    normal: m.mode === 'eat' ? `${FOOD_NAME[m.eating?.kind ?? 'cricket']} 먹는 중…` : wantsFood(s) ? '배고파요 — 먹이를 주세요' : '배불러요',
+    normal: m.mode === 'eat' || m.mode === 'carry' ? `${FOOD_NAME[m.eating?.kind ?? 'cricket']} 먹는 중…` : wantsFood(s) ? '배고파요 — 먹이를 주세요' : '배불러요',
     premolt: '탈피 준비 중 (먹이 거부)',
     molting: '탈피 중! 귀뚜라미를 넣지 마세요',
     soft: '갓 탈피함 — 단단해질 때까지 먹이 금지',
@@ -427,6 +439,7 @@ function statusLines(): string[] {
     phase,
     s.phase === 'dead' ? '' : s.instar >= ADULT ? (s.sex === 'male' ? '성숙 수컷은 더 탈피하지 않아요' : '다 자란 성체 (가끔 탈피해요)') : `다음 탈피까지 먹이 ${Math.min(s.fed, feedsNeeded(s.instar))}/${feedsNeeded(s.instar)}`,
     ...(s.molts.length ? [`바닥에 탈피 껍질 ${s.molts.length}개`] : []),
+    ...(s.boluses.length ? [`먹이 찌꺼기 ${s.boluses.length}개 (클릭해서 치워 주세요)`] : []),
   ].filter(Boolean);
 }
 /** 영혼이 떠오르기 시작한 시각(초) */
@@ -456,7 +469,7 @@ api.onCmd((c) => {
   if (c === 'adopt') return showPicker();
   if (!save) return;
   if (c === 'cricket' || c === 'worm') releaseFood(c);
-  if (c === 'cleanMolts') save.molts = [];
+  if (c === 'cleanMolts') Object.assign(save, { molts: [], boluses: [] });
   if (c === 'clearWebs') save.webs = [];
   if (c === 'devAge') {
     if (save.diesAt === null) bubble('성체가 돼야 수명이 정해져요. 먼저 다음 탈피로 키워 주세요');
@@ -479,7 +492,7 @@ api.onCmd((c) => {
   persist();
 });
 
-type Hit = { k: 'spider' } | { k: 'cricket'; c: Prey } | { k: 'molt'; i: number } | { k: 'web'; w: Web };
+type Hit = { k: 'spider' } | { k: 'bolus'; i: number } | { k: 'cricket'; c: Prey } | { k: 'molt'; i: number } | { k: 'web'; w: Web };
 function hitTest(x: number, y: number): Hit | null {
   if (!save) return null;
   const p = { x, y };
@@ -487,6 +500,8 @@ function hitTest(x: number, y: number): Hit | null {
   if (m.hidden ? dist(p, burrow()) < 10 : dist(p, m) < L() * 0.8 + 2) return { k: 'spider' };
   const i = save.molts.findIndex((o) => dist(p, o) < bodyLen(sp(), o.instar) * 0.7 + 2);
   if (i >= 0) return { k: 'molt', i };
+  const bi = save.boluses.findIndex((o) => dist(p, o) < o.r + 3);
+  if (bi >= 0) return { k: 'bolus', i: bi };
   // 거미줄: 깐 실 가까이 (3칸 안)
   for (const w of save.webs)
     for (let j = 0; j < w.pts.length; j += 2) if (w.pts[j]! >= 0 && Math.hypot(x - w.pts[j]!, y - w.pts[j + 1]!) < 3) return { k: 'web', w };
@@ -527,6 +542,10 @@ cv.addEventListener('mousedown', (e) => {
   else if (hit.k === 'molt') {
     const [o] = save!.molts.splice(hit.i, 1);
     bubble(`${o!.instar}령 때 벗은 껍질을 치웠어요`, o!.x, o!.y);
+    persist();
+  } else if (hit.k === 'bolus') {
+    const [o] = save!.boluses.splice(hit.i, 1);
+    bubble('먹이 찌꺼기를 치웠어요', o!.x, o!.y);
     persist();
   } else if (hit.k === 'web') {
     save!.webs = save!.webs.filter((w) => w !== hit.w);
@@ -602,8 +621,9 @@ function render() {
     const x = sp();
     if (kind() === 'fossorial') {
       const b = burrow();
-      drawBurrow(r, b.x, b.y, Math.max(4, span() * 0.22), m.hidden, legColor(x, save.instar));
+      drawBurrow(r, b.x, b.y, Math.max(4, span() * 0.22), m.hidden, legColor(x, save.instar), m.hidden && save.phase !== 'normal' && save.phase !== 'dead');
     }
+    for (const o of save.boluses) drawBolus(r, o.x, o.y, o.r);
     for (const o of save.molts) drawSpider(r, x, o.instar, bodyLen(x, o.instar), o.x, o.y, o.angle, { pose: 'exuvia' });
   }
   const now = performance.now() / 1000;
@@ -623,7 +643,7 @@ function render() {
       sex: s.instar >= ADULT ? s.sex : undefined,
       phase: s.phase,
       fat: Math.min(1, s.fed / feedsNeeded(s.instar)),
-      eating: m.mode === 'eat' && m.eating ? { ...m.eating, left: m.t / eatSec(sp()), chew: now } : undefined,
+      eating: (m.mode === 'eat' || m.mode === 'carry') && m.eating ? { ...m.eating, left: m.mode === 'carry' ? 1 : m.t / eatSec(sp()), chew: now } : undefined,
     });
   }
   for (const h of hairs) r.px(h.x, h.y, [236, 226, 204], Math.round(220 * h.life));
@@ -655,7 +675,7 @@ function loop() {
   moveHairs(dt);
   render();
   // 가만히 쉴 땐 천천히 돌려 CPU를 아낀다
-  const busy = foods.length || hairs.length || deathAnim > performance.now() / 1000 - 8 || ['walk', 'web', 'stalk', 'lunge', 'flee', 'threat', 'kick'].includes(m.mode);
+  const busy = foods.length || hairs.length || deathAnim > performance.now() / 1000 - 8 || ['walk', 'web', 'stalk', 'lunge', 'flee', 'threat', 'kick', 'carry'].includes(m.mode);
   setTimeout(loop, busy ? 40 : 120);
 }
 

@@ -95,7 +95,7 @@ function refreshTray() {
       { label: '귀뚜라미', click: () => cmd('cricket') },
       { label: '밀웜', click: () => cmd('worm') },
     ] },
-    { label: '탈피 껍질 모두 치우기', click: () => cmd('cleanMolts') },
+    { label: '탈피 껍질·먹이 찌꺼기 모두 치우기', click: () => cmd('cleanMolts') },
     { label: '거미줄 걷어내기', click: () => cmd('clearWebs') },
     { type: 'separator' },
     { label: '항상 위에', type: 'checkbox', checked: settings.onTop, click: (m) => {
