@@ -375,9 +375,12 @@ function moveFoods(dt: number) {
   }
 }
 
+let devQuickMolt = false;
 function onSim(ev: SimEvent, offline = false) {
   const s = save!;
   if (ev === 'molt') {
+    if (devQuickMolt) s.phaseUntil = Date.now() + 4000; // 개발용: 말랑한 단계는 4초만
+    devQuickMolt = false;
     // 벗은 껍질은 제자리에, 새 몸은 조금 앞으로 기어 나온다
     s.molts.push({ x: m.x, y: m.y, instar: s.instar - 1, angle: m.ang });
     m.x += Math.cos(m.ang) * L() * 1.3;
@@ -463,11 +466,12 @@ api.onCmd((c) => {
     }
   }
   if (c === 'devMolt') {
-    // 개발용: 기다리지 않고 4초 뒤 탈피 (말랑한 단계는 건너뛴다)
+    // 개발용: 기다리지 않고 4초 뒤 탈피, 말랑한 단계도 4초
     if (save.phase === 'dead') bubble('이미 세상을 떠났어요');
     else if (matureMale(save)) bubble('성숙한 수컷은 더 탈피하지 않아요');
     else {
       Object.assign(save, { phase: 'molting', phaseUntil: Date.now() + 4000 });
+      devQuickMolt = true;
       Object.assign(m, { mode: 'rest', t: 10, hidden: false, prey: undefined });
       bubble('탈피 시작! (개발용 빨리 감기)');
     }
