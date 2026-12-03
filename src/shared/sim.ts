@@ -102,7 +102,7 @@ export function step(s: Save, dt: number, now: number, day: number): SimEvent[] 
     s.fed = 0;
     s.lastMoltAt = now;
     s.phase = 'soft';
-    s.phaseUntil = now + day * 0.25;
+    s.phaseUntil = now + day / 24; // 몸이 굳는 시간: 실제(며칠)보다 훨씬 짧게 1시간
     return ['molt'];
   }
   s.phase = 'normal';

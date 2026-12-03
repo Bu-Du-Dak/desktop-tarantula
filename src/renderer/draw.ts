@@ -156,9 +156,11 @@ export function drawSpider(r: Raster, sp: Species, instar: number, L: number, x:
       const tx = kx + Math.cos(a2) * len * 0.55, ty = ky + s * Math.sin(a2) * len * 0.55;
       const B = at(bx, by), K = at(kx, ky), T = at(tx, ty);
       const M = at(kx + (tx - kx) * 0.78, ky + (ty - ky) * 0.78);
-      line(r, B[0], B[1], K[0], K[1], p.legs, w);
-      line(r, K[0], K[1], M[0], M[1], shade(p.legs, 1.12), w);
-      line(r, M[0], M[1], T[0], T[1], p.accentAt === 'tip' ? p.accent : p.legs, w);
+      // 번쩍 든 앞다리는 눈에 가까워 밝고 굵게 보인다
+      const up = threat && i < 2, lc = up ? shade(p.legs, 1.35) : p.legs, lw = up ? w + 1 : w;
+      line(r, B[0], B[1], K[0], K[1], lc, lw);
+      line(r, K[0], K[1], M[0], M[1], shade(lc, 1.12), lw);
+      line(r, M[0], M[1], T[0], T[1], p.accentAt === 'tip' ? p.accent : lc, lw);
       if (p.accentAt === 'knee') ellipse(r, K[0], K[1], w * 0.7, w * 0.7, 0, p.accent, false);
       if (male && i === 0 && !curled) {
         // 앞다리 정강이 갈고리 (짝짓기 때 암컷 엄니를 거는 곳)
@@ -170,7 +172,7 @@ export function drawSpider(r: Raster, sp: Species, instar: number, L: number, x:
   for (const s of [-1, 1]) {
     // 쉬는 중엔 더듬이다리로 바닥을 번갈아 톡톡
     const tap = o.idle !== undefined ? Math.max(0, Math.sin(o.idle * 5 + (s > 0 ? Math.PI : 0))) * Math.max(0, Math.sin(o.idle * 0.6)) * 0.06 : 0;
-    const A = at(0.17, s * 0.07), B = at(curled ? 0.25 : threat ? 0.38 : 0.42 + tap, s * (curled ? 0.1 : threat ? 0.26 : 0.17 - tap));
+    const A = at(0.17, s * 0.07), B = at(curled ? 0.25 : threat ? 0.5 : 0.42 + tap, s * (curled ? 0.1 : threat ? 0.2 : 0.17 - tap));
     line(r, A[0], A[1], B[0], B[1], p.legs, w);
     // 성숙 수컷 더듬이다리 끝의 볼록한 생식기관(엠볼러스)
     if (male) ellipse(r, B[0], B[1], w * 0.9, w * 0.9, 0, shade(p.legs, 0.45), false);
@@ -203,8 +205,8 @@ export function drawSpider(r: Raster, sp: Species, instar: number, L: number, x:
       }
     }
   }
-  const ca = at(0, 0);
-  ellipse(r, ca[0], ca[1], 0.23 * L, 0.2 * L, ang, p.carapace);
+  const ca = at(0, 0), rear = threat ? 1.15 : 1; // 위협할 땐 몸 앞쪽을 들어 머리가슴이 크고 밝아 보인다
+  ellipse(r, ca[0], ca[1], 0.23 * L * rear, 0.2 * L * rear, ang, threat ? shade(p.carapace, 1.2) : p.carapace);
   for (const s of [-1, 1]) {
     const c = at(0.23, s * 0.05);
     ellipse(r, c[0], c[1], 0.06 * L, 0.05 * L, ang, shade(p.carapace, 0.5), false);
@@ -353,8 +355,9 @@ function actLeg(act: NonNullable<SpiderOpts['act']>, i: number, s: number, len: 
   if (act.kind === 'threat') {
     // 앞 두 쌍을 번쩍 들어 앞으로 벌린다: 위에서 보면 짧아 보이고 끝이 살랑인다. 뒷다리는 넓게 버틴다
     if (i >= 2) return [len, a1 + 0.12, a2];
-    const up = i === 0 ? 0.5 : 1.0, wave = Math.sin(act.t * 3 + s + i) * 0.08;
-    return [len * 0.85, up + wave, up - (i === 0 ? 0.75 : 0.4) + wave];
+    // 앞 두 쌍을 앞으로 쭉 뻗어 V자로 벌린다 (위에서 보면 팔을 치켜든 모양)
+    const wave = Math.sin(act.t * 4 + s + i) * 0.12;
+    return i === 0 ? [len * 1.05, 0.3 + wave, 0.12 + wave] : [len * 0.95, 0.8 + wave, 0.6 + wave];
   }
   // kick: 뒷다리 한 쌍이 번갈아 배를 긁어 내린다
   if (i !== 3) return [len, a1, a2];
