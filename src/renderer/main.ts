@@ -121,8 +121,7 @@ function decide() {
     return walkTo(h.x, h.y, () => (kind() === 'fossorial' ? hide(rand(60, 180)) : rest(rand(60, 180))));
   }
   const q = Math.random();
-  // 성숙 수컷은 줄은 거의 안 치고 짝을 찾아 멀리 돌아다닌다
-  if (q < (matureMale(s) ? 0.04 : kind() === 'arboreal' ? 0.28 : 0.16)) {
+  if (q < (kind() === 'arboreal' ? 0.28 : 0.16)) {
     const w = pickWeb();
     return walkTo(w.x, w.y, () => {
       w.pts.push(-1, -1); // 지난번 자취와 잇지 않는다
@@ -130,14 +129,14 @@ function decide() {
     });
   }
   // 버로우성도 가끔은 굴 밖으로 나와 굴 근처를 한 바퀴 돌고 들어간다
-  if (kind() === 'fossorial' && !matureMale(s) && q < 0.55) {
+  if (kind() === 'fossorial' && q < 0.55) {
     const b = burrow();
     return walkTo(b.x, b.y, () => hide(rand(20, 60)));
   }
   const pad = span();
   let x = rand(pad, W - pad), y = rand(pad, H - pad);
-  // 성숙 수컷은 짝을 찾아 화면 어디든 간다. 나머지는 사는 층을 주로 지킨다: 나무위성 위쪽, 배회성 아래쪽, 버로우성 굴 주변
-  if (!matureMale(s) && Math.random() < 0.85) {
+  // 사는 층을 주로 지킨다: 나무위성 위쪽, 배회성 아래쪽, 버로우성 굴 주변
+  if (Math.random() < 0.85) {
     if (kind() === 'arboreal') y = rand(pad, Math.max(pad + 1, H * 0.3));
     else if (kind() === 'terrestrial') y = rand(Math.min(H * 0.65, H - pad - 1), H - pad);
     else {
@@ -146,7 +145,7 @@ function decide() {
       y = clamp(b.y + rand(-R, R * 0.3), pad, H - pad);
     }
   }
-  walkTo(x, y, () => rest(matureMale(s) ? rand(3, 12) : rand(8, 50)));
+  walkTo(x, y, () => rest(rand(8, 50)));
 }
 
 /** 배고프고 귀뚜라미가 가까우면 사냥 시작 */
@@ -197,6 +196,13 @@ let cursor = { x: -1e4, y: -1e4 };
 let calmUntil = 0;
 let hairs: { x: number; y: number; vx: number; vy: number; life: number }[] = [];
 
+/** 반응할 기분인지: 3번에 1번꼴. 한 번 정하면 몇 초는 다시 묻지 않는다 (마우스를 대고 흔들어도 매번 반응하지 않게) */
+function moody(now: number) {
+  const yes = Math.random() < 0.35;
+  calmUntil = now + (yes ? rand(6, 10) : rand(3, 6));
+  return yes;
+}
+
 /** 마우스가 거미 가까이 오면 종의 성격대로 반응한다. 한 번 반응하면 몇 초는 무시 */
 function react() {
   const s = save;
@@ -207,11 +213,10 @@ function react() {
   if (m.hidden) {
     // 굴 속의 사나운 녀석은 입구를 건드리면 튀어나와 위협한다. 나머지는 더 깊이 숨는다
     if (sp().temper !== 'defensive' || dist(cursor, burrow()) > span() * 0.7 + 10) return;
-    calmUntil = now + rand(5, 9);
+    if (!moody(now)) return;
     return void Object.assign(m, { mode: 'threat', t: rand(2.5, 4), actT: 0, hidden: false, prey: undefined });
   }
-  if (dist(cursor, m) > span() * 0.7 + 8) return;
-  calmUntil = now + rand(5, 9);
+  if (dist(cursor, m) > span() * 0.7 + 8 || !moody(now)) return;
   const away = Math.atan2(m.y - cursor.y, m.x - cursor.x);
   const to = (d: number) => [clamp(m.x + Math.cos(away) * d, 4, W - 4), clamp(m.y + Math.sin(away) * d, 4, H - 4)] as const;
   switch (sp().temper) {
@@ -327,7 +332,7 @@ function think(dt: number) {
       }
       if ((m.t -= dt) <= 0) {
         // 사나운 버로우성은 굴로 돌아가고, 털 날린 녀석은 슬금슬금 자리를 뜬다
-        if (kind() === 'fossorial' && !matureMale(s)) walkTo(burrow().x, burrow().y, () => hide(rand(30, 90)));
+        if (kind() === 'fossorial') walkTo(burrow().x, burrow().y, () => hide(rand(30, 90)));
         else if (m.mode === 'kick') walkTo(m.x - Math.cos(m.ang) * (span() + 20), m.y - Math.sin(m.ang) * (span() + 20), () => rest(rand(8, 20)));
         else rest(rand(5, 15));
       }
@@ -385,7 +390,7 @@ function onSim(ev: SimEvent, offline = false) {
   if (ev === 'molt') {
     const sexName = s.sex === 'male' ? '수컷' : '암컷';
     if (s.instar >= ADULT && s.sex === 'male')
-      bubble('마지막 탈피! 성숙한 수컷이 됐어요.\n더듬이다리 끝 생식기관과 앞다리 갈고리가 생겼어요.\n이제 짝을 찾아 돌아다니고, 남은 수명은 짧아요');
+      bubble('마지막 탈피! 성숙한 수컷이 됐어요.\n더듬이다리 끝 생식기관과 앞다리 갈고리가 생겼어요.\n남은 수명은 짧아요');
     else if (s.instar >= ADULT && s.molts.filter((o) => o.instar >= ADULT).length) bubble('성체 암컷의 탈피예요. 크기는 그대로지만 새 옷을 입었어요');
     else if (s.instar >= ADULT) bubble('성체 암컷이 됐어요! 암컷은 오래 살고, 다 커도 가끔 탈피해요');
     else if (s.instar === 4) bubble(`${s.instar}령이 되었어요! 탈피 껍질로 확인해 보니 ${sexName}이에요`);
@@ -410,7 +415,7 @@ function statusLines(): string[] {
   const sexLine = !sexKnown(s)
     ? '성별: 아직 몰라요 (주버나일 때 탈피 껍질로 알 수 있어요)'
     : matureMale(s)
-      ? `성별: 수컷 · 성숙해서 짝을 찾는 중${isOld(s, Date.now(), DAY) ? ' · 기력이 떨어졌어요' : ''}`
+      ? `성별: 수컷 · 성숙${isOld(s, Date.now(), DAY) ? ' · 기력이 떨어졌어요' : ''}`
       : `성별: ${s.sex === 'male' ? '수컷' : '암컷'}${isOld(s, Date.now(), DAY) ? ' · 나이가 많이 들었어요' : ''}`;
   return [
     `${x.name} (${KIND_NAME[x.kind]})`,

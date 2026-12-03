@@ -67,8 +67,7 @@ export const realCm = (sp: Species, instar: number) => sp.legSpanCm * (0.08 + 0.
 /** 귀뚜라미는 거미 몸길이의 절반 남짓 (배보다 크면 안 된다) */
 export const cricketLen = (sp: Species, instar: number) => Math.max(3, Math.round(bodyLen(sp, instar) * 0.55));
 
-/** 성숙 수컷은 짝 찾기에 바빠 먹이를 잘 안 먹는다 */
-export const wantsFood = (s: Save) => s.phase === 'normal' && s.hunger > (matureMale(s) ? 0.7 : 0.35);
+export const wantsFood = (s: Save) => s.phase === 'normal' && s.hunger > 0.35;
 
 export type SimEvent = 'premolt' | 'molting' | 'molt' | 'hardened' | 'death';
 
