@@ -4,6 +4,29 @@
 export type Temper = 'calm' | 'skittish' | 'defensive' | 'kicker';
 export type WalkStyle = 'plod' | 'steady' | 'dart';
 export const TEMPER_NAME: Record<Temper, string> = { calm: '온순', skittish: '겁 많음', defensive: '사나움', kicker: '털 날림' };
+
+/** 개체 성격 (입양할 때 뽑는다). 굵은 성격(temper)은 종을 따르고, 이건 그 위에 얹는 개체차.
+ *  react: 마우스 반응 확률 배수, rest: 쉬는 시간 배수, play: 놀이 뒤 쉬는 시간 배수, bond: 친밀도 오르는 배수,
+ *  roam: 사는 층을 지키는 정도 배수, eat: 배고파지는 빠르기 배수, petAt: 쓰다듬기를 받아 주는 친밀도, contrary: 종과 반대 성격 */
+export interface Persona { name: string; desc: string; weight: number; react?: number; rest?: number; play?: number; bond?: number; roam?: number; eat?: number; petAt?: number; contrary?: boolean }
+export const PERSONAS = {
+  plain: { name: '무난함', desc: '종의 성격 그대로예요', weight: 26 },
+  timid: { name: '겁쟁이', desc: '작은 기척에도 자주 반응해요', weight: 10, react: 1.7 },
+  bold: { name: '대담함', desc: '마우스를 대도 웬만해선 꿈쩍 않아요', weight: 10, react: 0.4 },
+  glutton: { name: '먹보', desc: '같은 종보다 빨리 배고파해요', weight: 9, eat: 1.25 },
+  picky: { name: '입 짧음', desc: '같은 종보다 배가 천천히 고파요', weight: 8, eat: 0.8 },
+  playful: { name: '장난꾸러기', desc: '깃털 놀이를 정말 좋아해요', weight: 9, play: 0.35 },
+  sleepy: { name: '잠꾸러기', desc: '한번 쉬면 오래 쉬어요', weight: 9, rest: 1.8 },
+  explorer: { name: '탐험가', desc: '별로 쉬지 않고 화면 곳곳을 돌아다녀요', weight: 8, rest: 0.5, roam: 0.4 },
+  cuddly: { name: '애교쟁이', desc: '금방 친해지고 쓰다듬기를 잘 받아 줘요', weight: 6, bond: 2, petAt: 0.3 },
+  grumpy: { name: '까칠함', desc: '잘 안 친해지고 쉽게 성질내요', weight: 6, bond: 0.5, react: 1.4 },
+  contrary: { name: '반전 성격', desc: '종과 정반대 성격이에요', weight: 3, contrary: true },
+} satisfies Record<string, Persona>;
+export type PersonaId = keyof typeof PERSONAS;
+/** 반전 성격: 온순 ↔ 사나움, 겁 많은 종은 태평하게, 털 날리는 종은 사납게 */
+export const CONTRARY: Record<Temper, Temper> = { calm: 'defensive', defensive: 'calm', skittish: 'calm', kicker: 'defensive' };
+export const rarity = (p: Persona) => (p.weight <= 3 ? ' ★★희귀' : p.weight <= 6 ? ' ★드묾' : '');
+
 export type Kind = 'arboreal' | 'terrestrial' | 'fossorial';
 export const KIND_NAME: Record<Kind, string> = { arboreal: '나무위성', terrestrial: '배회성', fossorial: '버로우성' };
 

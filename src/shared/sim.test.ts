@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { ADULT, cricketLen, DAY_MS, eat, eatSec, mealFill, feedsNeeded, legSpan, lifespanDays, moltGap, newSave, randomSex, silkAt, step, wantsFood, type Save } from './sim';
+import { ADULT, cricketLen, DAY_MS, eat, eatSec, mealFill, feedsNeeded, legSpan, lifespanDays, moltGap, newSave, randomSex, rollPersona, silkAt, step, wantsFood, type Save } from './sim';
 import { SPECIES, SPECIES_LIST } from './species';
 
 const DAY = 1000;
@@ -117,5 +117,19 @@ describe('거미줄 감지', () => {
     expect(silkAt([w], 60, 50)).toBeUndefined();
     expect(silkAt([w], -1, -1)).toBeUndefined();
     expect(silkAt([], 50, 50)).toBeUndefined();
+  });
+});
+
+describe('개체 성격', () => {
+  it('가중치대로 뽑히고, 먹보는 같은 종보다 빨리 배고파진다', () => {
+    expect(rollPersona(0)).toBe('plain');
+    expect(rollPersona(0.9999)).toBe('contrary');
+    const n: Record<string, number> = {};
+    for (let i = 0; i < 2000; i++) n[rollPersona(i / 2000)] = (n[rollPersona(i / 2000)] ?? 0) + 1;
+    expect(n.plain!).toBeGreaterThan(n.contrary! * 5);
+    const a = newSave('obt', 0, { x: 0, y: 0 }, 'female', 'glutton'), b = newSave('obt', 0, { x: 0, y: 0 }, 'female', 'plain');
+    step(a, 100, 100, DAY);
+    step(b, 100, 100, DAY);
+    expect(a.hunger).toBeGreaterThan(b.hunger);
   });
 });

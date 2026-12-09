@@ -1,4 +1,4 @@
-import { SPECIES, type Species } from './species';
+import { PERSONAS, SPECIES, type Persona, type PersonaId, type Species } from './species';
 
 // 성장 규칙 (순수 함수). 탈피: 먹이 횟수 + 최소 간격을 채우면 탈피 전(거식) → 탈피 중 → 말랑(먹이 금지) → 정상
 
@@ -49,16 +49,26 @@ export interface Save {
   decor: Decor[];
   /** 친밀도 0~1: 먹이·놀이·쓰다듬기로 쌓이고, 높을수록 덜 예민하게 군다 */
   bond: number;
+  /** 개체 성격 (입양할 때 뽑힘) */
+  persona: PersonaId;
   pos: { x: number; y: number };
   savedAt: number;
   /** 성체가 되는 순간 정해지는 수명 끝 (그 전엔 null) */
   diesAt: number | null;
 }
 
-export function newSave(speciesId: string, now: number, pos: { x: number; y: number }, sex: Sex = 'female'): Save {
+/** 개체 성격 뽑기. r = 0~1 난수 (가중치대로) */
+export function rollPersona(r = Math.random()): PersonaId {
+  const all = Object.entries(PERSONAS) as [PersonaId, Persona][];
+  let n = r * all.reduce((t, [, p]) => t + p.weight, 0);
+  for (const [id, p] of all) if ((n -= p.weight) < 0) return id;
+  return 'plain';
+}
+
+export function newSave(speciesId: string, now: number, pos: { x: number; y: number }, sex: Sex = 'female', persona: PersonaId = 'plain'): Save {
   return {
     v: 1, speciesId, sex, diesAt: null, instar: 1, fed: 0, lastMoltAt: now, hunger: 0.5,
-    phase: 'normal', phaseUntil: 0, molts: [], boluses: [], webs: [], decor: [], bond: 0, pos, savedAt: now,
+    phase: 'normal', phaseUntil: 0, molts: [], boluses: [], webs: [], decor: [], bond: 0, persona, pos, savedAt: now,
   };
 }
 
@@ -101,7 +111,7 @@ export function step(s: Save, dt: number, now: number, day: number): SimEvent[] 
     s.phase = 'dead';
     return ['death'];
   }
-  s.hunger = Math.min(1, s.hunger + (dt * sp.appetite) / (day * (0.25 + 0.08 * s.instar)));
+  s.hunger = Math.min(1, s.hunger + (dt * sp.appetite * ((PERSONAS[s.persona] as Persona | undefined)?.eat ?? 1)) / (day * (0.25 + 0.08 * s.instar)));
   if (s.phase === 'normal') {
     const canMolt = s.instar < ADULT || s.sex === 'female'; // 성숙 수컷은 더 탈피하지 않는다
     const ready = canMolt && s.fed >= feedsNeeded(s.instar) && now - s.lastMoltAt >= moltGap(sp, s.instar, day, s.sex);

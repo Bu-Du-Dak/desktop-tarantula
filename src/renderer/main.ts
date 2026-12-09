@@ -1,6 +1,6 @@
 import type { TaraApi } from '../preload';
-import { ADULT, isOld, lifespanDays, matureMale, randomSex, sexKnown, bodyLen, cricketLen, DAY_MS, eat, eatSec, feedsNeeded, legSpan, newSave, realCm, silkAt, stageName, step, wantsFood, type Decor, type DecorKind, type Save, type SimEvent, type Web, WEB_MAX_PTS } from '../shared/sim';
-import { KIND_NAME, TEMPER_NAME, SPECIES, SPECIES_LIST, type Kind } from '../shared/species';
+import { ADULT, isOld, lifespanDays, matureMale, randomSex, sexKnown, bodyLen, cricketLen, DAY_MS, eat, eatSec, feedsNeeded, legSpan, newSave, realCm, rollPersona, silkAt, stageName, step, wantsFood, type Decor, type DecorKind, type Save, type SimEvent, type Web, WEB_MAX_PTS } from '../shared/sim';
+import { CONTRARY, KIND_NAME, PERSONAS, rarity, TEMPER_NAME, SPECIES, SPECIES_LIST, type Kind, type Persona, type Temper } from '../shared/species';
 import { drawBolus, drawBranch, drawBurrow, drawCork, drawCricket, drawFeather, drawFlower, drawGhost, drawRipple, drawSilk, drawWater, drawWorm, drawSpider, legColor, Raster } from './draw';
 
 declare global {
@@ -73,10 +73,15 @@ const kind = (): Kind => sp().kind;
 const span = () => legSpan(sp(), save!.instar);
 const L = () => bodyLen(sp(), save!.instar);
 /** 꾸미기 물건 크기: 거미에 맞추되 작은 스파이더링 때도 보이게 */
+/** 개체 성격과, 그걸 반영한 굵은 성격 */
+const pz = (): Persona => PERSONAS[save?.persona ?? 'plain'] ?? PERSONAS.plain;
+const temperOf = (): Temper => (pz().contrary ? CONTRARY[sp().temper] : sp().temper);
+const ADJ: Record<Temper, string> = { calm: '온순한', skittish: '겁 많은', defensive: '사나운', kicker: '털 날리는' };
+const personaLine = () => `${pz().name}${rarity(pz())} — ${pz().contrary ? `${ADJ[sp().temper]} 종인데 이 아이는 ${ADJ[temperOf()]} 편이에요` : pz().desc}`;
 const decorR = () => Math.max(8, span() * 0.6);
 const decorOf = (k: DecorKind) => save!.decor.filter((d) => d.k === k);
 const nearest = <T extends { x: number; y: number }>(a: T[]) => a.sort((p, q) => dist(m, p) - dist(m, q))[0];
-const fond = (n: number) => (save!.bond = Math.min(1, save!.bond + n));
+const fond = (n: number) => (save!.bond = Math.min(1, save!.bond + n * (pz().bond ?? 1)));
 
 // ---- 말풍선 ----
 let bubbleTimer = 0;
@@ -106,7 +111,7 @@ addEventListener('beforeunload', () => {
 setInterval(persist, 15_000);
 
 // ---- 행동 ----
-const rest = (t: number) => Object.assign(m, { mode: 'rest', t, hidden: false });
+const rest = (t: number) => Object.assign(m, { mode: 'rest', t: t * (pz().rest ?? 1), hidden: false });
 const hide = (t: number) => Object.assign(m, { mode: 'hide', t, hidden: true });
 function walkTo(x: number, y: number, then?: () => void) {
   Object.assign(m, { mode: 'walk', tx: clamp(x, 4, W - 4), ty: clamp(y, 4, H - 4), then, hidden: false });
@@ -174,7 +179,7 @@ function decide() {
   const pad = span();
   let x = rand(pad, W - pad), y = rand(pad, H - pad);
   // 사는 층을 주로 지킨다: 나무위성 위쪽, 배회성 아래쪽, 버로우성 굴 주변
-  if (Math.random() < 0.85) {
+  if (Math.random() < 0.85 * (pz().roam ?? 1)) {
     if (kind() === 'arboreal') y = rand(pad, Math.max(pad + 1, H * 0.3));
     else if (kind() === 'terrestrial') y = rand(Math.min(H * 0.65, H - pad - 1), H - pad);
     else {
@@ -249,7 +254,7 @@ let hairs: { x: number; y: number; vx: number; vy: number; life: number }[] = []
 
 /** 반응할 기분인지: 3번에 1번꼴. 한 번 정하면 몇 초는 다시 묻지 않는다 (마우스를 대고 흔들어도 매번 반응하지 않게) */
 function moody(now: number) {
-  const yes = Math.random() < 0.35 * (1 - 0.6 * (save?.bond ?? 0)); // 친해질수록 덜 예민하다
+  const yes = Math.random() < 0.35 * (pz().react ?? 1) * (1 - 0.6 * (save?.bond ?? 0)); // 친해질수록 덜 예민하다
   calmUntil = now + (yes ? rand(6, 10) : rand(3, 6));
   return yes;
 }
@@ -264,7 +269,7 @@ function react() {
   if (m.hidden) {
     // 굴 속의 사나운 녀석은 입구를 건드리면 튀어나와 위협한다. 나머지는 더 깊이 숨는다
     // 탈피 준비 중엔 입구를 막고 나오지 않는다
-    if (s.phase !== 'normal' || sp().temper !== 'defensive' || dist(cursor, burrow()) > span() * 0.7 + 10 || !moody(now)) return;
+    if (s.phase !== 'normal' || temperOf() !== 'defensive' || dist(cursor, burrow()) > span() * 0.7 + 10 || !moody(now)) return;
     m.hidden = false;
   } else if (dist(cursor, m) > span() * 0.7 + 8 || !moody(now)) return;
   startle();
@@ -274,7 +279,7 @@ function react() {
 function startle() {
   const away = Math.atan2(m.y - cursor.y, m.x - cursor.x);
   const to = (d: number) => [clamp(m.x + Math.cos(away) * d, 4, W - 4), clamp(m.y + Math.sin(away) * d, 4, H - 4)] as const;
-  switch (sp().temper) {
+  switch (temperOf()) {
     case 'skittish': {
       const [x, y] = to(span() * 3 + 40);
       return void Object.assign(m, { mode: 'flee', tx: x, ty: y, prey: undefined });
@@ -311,8 +316,8 @@ let petGainAt = 0;
 function petted() {
   const s = save!;
   if (s.phase !== 'normal' || m.hidden || !['rest', 'walk', 'web', 'play'].includes(m.mode)) return;
-  const t = sp().temper;
-  if (t === 'calm' || s.bond > 0.6) {
+  const t = temperOf();
+  if (t === 'calm' || s.bond > (pz().petAt ?? 0.6)) {
     if (performance.now() > petGainAt) {
       fond(0.02);
       petGainAt = performance.now() + 30_000; // 계속 문질러도 30초에 한 번만 친해진다
@@ -418,10 +423,10 @@ function think(dt: number) {
       // 깃털 쪽으로 살금살금. 코앞이면 성격대로: 덮치기 / 더듬어 보기 / 털 날리기 / (휙 휘두르면) 도망
       if (!feather || s.phase !== 'normal') return void rest(rand(3, 8));
       if (huntCheck()) break;
-      const d = dist(cursor, m), t = sp().temper;
+      const d = dist(cursor, m), t = temperOf();
       if (d > span() * 5 + 80) return void rest(rand(2, 5)); // 놓쳤다
       if (t === 'skittish' && cursorSpd > 120 && d < span() * 1.5 + 10) {
-        playCool = sec() + rand(4, 8);
+        playCool = sec() + rand(4, 8) * (pz().play ?? 1);
         return startle();
       }
       if (d > L() * 1.6 + 4) {
@@ -429,12 +434,12 @@ function think(dt: number) {
         break;
       }
       if (t === 'calm') {
-        playCool = sec() + rand(4, 9);
+        playCool = sec() + rand(4, 9) * (pz().play ?? 1);
         fond(0.004);
         return void rest(rand(3, 8));
       }
       if (t === 'kicker' && Math.random() < 0.35) {
-        playCool = sec() + rand(3, 6);
+        playCool = sec() + rand(3, 6) * (pz().play ?? 1);
         return void Object.assign(m, { mode: 'kick', t: rand(1, 1.8), actT: 0 });
       }
       Object.assign(m, { mode: 'pounce', tx: cursor.x, ty: cursor.y });
@@ -454,7 +459,7 @@ function think(dt: number) {
     case 'pounce':
       if (moveToward(m.tx, m.ty, spd * 4, dt, 12)) {
         fond(0.005);
-        playCool = sec() + rand(1, 3);
+        playCool = sec() + rand(1, 3) * (pz().play ?? 1);
         rest(rand(1, 2.5));
       }
       break;
@@ -573,6 +578,7 @@ function statusLines(): string[] {
     `${x.name} (${KIND_NAME[x.kind]})`,
     `${stageName(s.instar)} ${s.instar}령 · 다리 약 ${realCm(x, s.instar).toFixed(1)}cm`,
     sexLine,
+    `성격: ${TEMPER_NAME[temperOf()]} · ${pz().name}${rarity(pz())}`,
     phase,
     s.phase === 'dead' ? '' : s.instar >= ADULT ? (s.sex === 'male' ? '성숙 수컷은 더 탈피하지 않아요' : '다 자란 성체 (가끔 탈피해요)') : `다음 탈피까지 먹이 ${Math.min(s.fed, feedsNeeded(s.instar))}/${feedsNeeded(s.instar)}`,
     s.phase === 'dead' ? '' : `친밀도 ${'♥'.repeat(Math.round(s.bond * 5))}${'♡'.repeat(5 - Math.round(s.bond * 5))}`,
@@ -710,7 +716,7 @@ addEventListener('mousemove', (e) => {
   if ('air' in drag.o) Object.assign(drag.o, { air: 0, t: 1.5 }); // 잡고 있는 동안은 안 뛴다
 });
 addEventListener('mouseup', () => {
-  if (pet && !pet.done && pet.rub < 4) bubble(statusLines().slice(0, 6).join('\n'));
+  if (pet && !pet.done && pet.rub < 4) bubble(statusLines().slice(0, 7).join('\n'));
   pet = null;
   if (!drag) return;
   const o = drag.o;
@@ -760,7 +766,7 @@ function hidePicker() {
 }
 
 // ---- 사용법 안내: 처음 켤 때 한 번 (새 기능이 생기면 TOUR_VER를 올려 다시 보여 준다) ----
-const TOUR_VER = '1.2-2';
+const TOUR_VER = '1.2-3';
 const TRAY = navigator.userAgent.includes('Mac') ? '메뉴 막대 오른쪽 위' : '작업 표시줄 오른쪽 아래';
 const TOUR: [string, string][] = [
   ['데스크톱 타란튤라에 어서 오세요', `바탕화면을 돌아다니는 타란튤라를 스파이더링부터 성체까지 키워요.\n투명한 곳은 클릭이 뒤 창으로 통과해서 평소 작업을 방해하지 않아요.`],
@@ -770,7 +776,7 @@ const TOUR: [string, string][] = [
   ['탈피로 자라요', `먹이 횟수와 시간이 차면\n탈피 전(배가 거뭇, 먹이 거부) → 탈피(뒤집힘, 30분) → 몸 말리기(1시간, 먹이 금지) → 한 령 성장.\n1령 스파이더링에서 8령 성체까지 자라요. 벗은 껍질은 클릭해서 치워 주세요.\n앱이 꺼져 있어도 시간은 흘러요.`],
   ['암수와 수명', `수컷 70 : 암컷 30. 주버나일(4령)이 되면 탈피 껍질로 암수를 알게 돼요.\n수컷은 마지막 탈피로 성숙하면 다리가 길어지고 수명이 짧아요(약 30일).\n암컷은 다 자라도 가끔 탈피하며 오래 살아요(약 1년 안팎, 느리게 크는 종일수록 더 길어요).`],
   ['종마다 사는 곳', `21종, 실제 종을 바탕으로 크기·색·성장 속도·걸음이 달라요.\n나무위성: 화면 위쪽에서 살고 거미줄을 자주 깔아요.\n배회성: 화면 아래쪽을 돌아다녀요.\n버로우성: 오른쪽 아래 굴에 숨어 있다가 가끔 나와요. 탈피 전후엔 굴 입구를 막아요.`],
-  ['종마다 성격', `마우스를 가까이 대면 가끔 성격대로 반응해요.\n겁 많음: 후다닥 도망 · 온순: 슬금슬금 비켜 감\n사나움: 앞다리를 V자로 들고 위협, 더 다가가면 내려침\n털 날림: 엉덩이를 돌려 배 털을 긁어 날림\n사나운 버로우성은 굴 입구를 건드리면 튀어나와요.`],
+  ['종마다 성격', `마우스를 가까이 대면 가끔 성격대로 반응해요.\n겁 많음: 후다닥 도망 · 온순: 슬금슬금 비켜 감\n사나움: 앞다리를 V자로 들고 위협, 더 다가가면 내려침\n털 날림: 엉덩이를 돌려 배 털을 긁어 날림\n사나운 버로우성은 굴 입구를 건드리면 튀어나와요.\n같은 종이라도 개체마다 성격이 달라요: 겁쟁이 · 대담함 · 먹보 · 장난꾸러기 · 잠꾸러기 · 탐험가 · 애교쟁이 · 까칠함…\n입양할 때 뽑히고, 드물게 종과 정반대인 '반전 성격'도 나와요. 상태에서 확인할 수 있어요.`],
   ['놀아 주기와 쓰다듬기', `메뉴 → 깃털로 놀아 주기. 깃털을 거미 앞에서 살랑살랑 흔들어 보세요.\n덮치고, 더듬고, 털을 날리고, 휙 휘두르면 겁 많은 종은 도망가요. 버로우성은 굴 앞에서 흔들어야 나와요.\n다시 누르거나 1분 동안 안 움직이면 깃털을 넣어요.\n거미를 누른 채 살살 문지르면 쓰다듬기. 온순한 종은 가만히 있지만 다른 종은 싫어해요.`],
   ['친밀도 ♥', `먹이 · 놀이 · 쓰다듬기 · 물 마시기로 친밀도가 쌓여요(♥ 5칸, 상태에서 확인).\n친해질수록 마우스에 덜 예민해지고, ♥3칸을 넘으면 어떤 종이든 쓰다듬게 해 줘요.`],
   ['꾸미기', `메뉴 → 꾸미기 → 코르크 은신처 / 나뭇가지 / 물그릇.\n배회성은 은신처 터널에 머리를 넣고 쉬고, 나무위성은 가지 위에서 쉬어요.\n물그릇엔 누구나 들러 홀짝홀짝 마셔요. 물은 마시면 줄고 사흘이면 말라요. 줄었을 때 클릭하면 다시 가득 채워져요.\n물건은 끌어서 옮기고, 짧게 누르면 치워요(물그릇은 가득할 때).`],
@@ -811,12 +817,12 @@ function tourSeen() {
 }
 function adopt(id: string) {
   if (save && !confirm(`지금 키우는 ${sp().name}와(과) 작별하고 새로 입양할까요?`)) return;
-  save = newSave(id, Date.now(), { x: W / 2, y: H / 2 }, randomSex());
+  save = newSave(id, Date.now(), { x: W / 2, y: H / 2 }, randomSex(), rollPersona());
   foods = [];
   Object.assign(m, { x: W / 2, y: H / 2, ang: 0, mode: 'rest', t: 4, hidden: false, prey: undefined });
   persist();
   hidePicker();
-  bubble(`${sp().name} 스파이더링이 왔어요!\n메뉴 막대 거미 아이콘 → 먹이 주기로 귀뚜라미를 줄 수 있어요`);
+  bubble(`${sp().name} 스파이더링이 왔어요!\n이 아이의 성격: ${personaLine()}\n거미 아이콘 → 먹이 주기로 귀뚜라미를 줄 수 있어요`);
 }
 (function buildPicker() {
   // 분류 탭: 누른 분류의 종만 보여 준다
@@ -953,6 +959,10 @@ function loop() {
     if (save.instar >= ADULT && save.diesAt == null) save.diesAt = Date.now() + lifespanDays(sp(), save.sex) * DAY;
     save.decor = Array.isArray(save.decor) ? save.decor.filter((d) => ['cork', 'branch', 'water'].includes(d?.k)) : [];
     save.bond = clamp(Number(save.bond) || 0, 0, 1);
+    if (!(typeof raw.persona === 'string' && raw.persona in PERSONAS)) {
+      save.persona = rollPersona(); // 예전 저장: 개체 성격을 지금 뽑는다
+      setTimeout(() => bubble(`개체마다 성격이 생겼어요!\n이 아이의 성격: ${personaLine()}`), 1500);
+    }
     save.webs = Array.isArray(save.webs) ? save.webs.filter((w) => Array.isArray(w?.pts)) : []; // 예전 모양 거미줄 저장은 버린다
     m.x = clamp(save.pos.x, 4, W - 4);
     m.y = clamp(save.pos.y, 4, H - 4);
