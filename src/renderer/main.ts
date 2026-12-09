@@ -16,6 +16,9 @@ const cv = document.getElementById('c') as HTMLCanvasElement;
 const ctx = cv.getContext('2d')!;
 const bubbleEl = document.getElementById('bubble')!;
 const pickerEl = document.getElementById('picker')!;
+const tourEl = document.getElementById('tour')!;
+/** 입양 화면이나 사용법 안내가 떠 있으면 창 전체가 클릭을 받는다 */
+const modal = () => pickerEl.style.display === 'flex' || tourEl.style.display === 'flex';
 const webCv = document.getElementById('w') as HTMLCanvasElement;
 const webCtx = webCv.getContext('2d')!;
 let webSig = '';
@@ -590,6 +593,7 @@ function addDecor(k: DecorKind) {
 
 api.onCmd((c) => {
   if (c === 'adopt') return showPicker();
+  if (c === 'tour') return showTour();
   if (!save) return;
   if (c === 'cricket' || c === 'worm') releaseFood(c);
   if (c === 'cleanMolts') Object.assign(save, { molts: [], boluses: [] });
@@ -661,8 +665,8 @@ addEventListener('mousemove', (e) => {
   }
   cursor = p;
   featherIdle = 0;
-  if (pickerEl.style.display !== 'flex' && !drag) react();
-  if (pickerEl.style.display === 'flex' || drag || pet) return setInteractive(true);
+  if (!modal() && !drag) react();
+  if (modal() || drag || pet) return setInteractive(true);
   const hit = hitTest(p.x, p.y);
   setInteractive(!!hit);
   cv.style.cursor = hit ? 'pointer' : '';
@@ -720,7 +724,53 @@ function showPicker() {
 }
 function hidePicker() {
   pickerEl.style.display = 'none';
-  setInteractive(false);
+  setInteractive(modal());
+}
+
+// ---- 사용법 안내: 처음 켤 때 한 번 (새 기능이 생기면 TOUR_VER를 올려 다시 보여 준다) ----
+const TOUR_VER = '1.2';
+const TRAY = navigator.userAgent.includes('Mac') ? '메뉴 막대 오른쪽 위' : '작업 표시줄 오른쪽 아래';
+const TOUR: [string, string][] = [
+  ['데스크톱 타란튤라에 어서 오세요', `바탕화면을 돌아다니는 타란튤라를 스파이더링부터 성체까지 키워요.\n투명한 곳은 클릭이 뒤 창으로 통과해서 평소 작업을 방해하지 않아요.`],
+  ['모든 건 거미 아이콘에서', `${TRAY}의 거미 아이콘을 누르면 메뉴가 열려요.\n맨 위에 지금 상태가 나오고, 먹이 주기·놀아 주기·꾸미기·새로 입양하기가 다 여기 있어요.`],
+  ['먹이 주기', `메뉴 → 먹이 주기 → 귀뚜라미 / 밀웜.\n배고픈 거미가 다가가 덮쳐서 먹어요. 종마다 먹성이 달라요.\n먹이는 끌어서 옮기고, 짧게 누르면 빼요.`],
+  ['탈피로 자라요', `먹이 횟수와 시간이 차면 탈피 전(먹이 거부) → 탈피(뒤집힘) → 몸 말리기 → 한 령 성장.\n1령에서 8령 성체까지 자라고, 주버나일 때 탈피 껍질로 암수를 알게 돼요.\n남은 껍질과 먹이 찌꺼기는 클릭해서 치워 주세요.`],
+  ['종마다 사는 곳과 성격이 달라요', `나무위성은 화면 위쪽, 배회성은 아래쪽, 버로우성은 오른쪽 아래 굴에서 살아요.\n마우스를 가까이 대면 가끔 성격대로 반응해요: 도망 · 비켜 가기 · 앞다리 들고 위협 · 배 털 날리기.`],
+  ['놀아 주기와 쓰다듬기', `메뉴 → 깃털로 놀아 주기. 깃털을 거미 앞에서 살랑살랑 흔들어 보세요 (다시 누르면 넣어요).\n거미를 누른 채 살살 문지르면 쓰다듬기. 온순한 종은 가만히 있지만, 다른 종은 싫어할 수 있어요.\n먹이·놀이·쓰다듬기로 친밀도 ♥가 쌓이면 덜 예민해져요.`],
+  ['꾸미기', `메뉴 → 꾸미기 → 코르크 은신처 / 나뭇가지 / 물그릇.\n배회성은 은신처 밑에서, 나무위성은 가지 위에서 쉬고, 물그릇엔 누구나 들러요.\n끌어서 옮기고, 짧게 누르면 치워요.`],
+  ['거미줄', `타란튤라는 걸어 다니며 바닥에 실 매트를 깔아요.\n먹이가 실을 밟으면 발이 엉키고, 거미가 진동으로 알아채 달려와요.\n거미줄은 클릭하면 걷혀요. 이 안내는 메뉴의 '사용법 보기'로 다시 볼 수 있어요.`],
+];
+let tourAt = 0;
+function showTour(i = 0) {
+  tourAt = Math.max(0, Math.min(TOUR.length - 1, i));
+  const [title, body] = TOUR[tourAt]!;
+  tourEl.querySelector('.n')!.textContent = `${tourAt + 1} / ${TOUR.length}`;
+  tourEl.querySelector('h1')!.textContent = title;
+  tourEl.querySelector('p')!.textContent = body;
+  (tourEl.querySelector('.prev') as HTMLElement).style.visibility = tourAt ? '' : 'hidden';
+  tourEl.querySelector('.next')!.textContent = tourAt === TOUR.length - 1 ? (save ? '시작하기' : '입양하러 가기') : '다음';
+  tourEl.style.display = 'flex';
+  setInteractive(true);
+}
+function endTour() {
+  tourEl.style.display = 'none';
+  try {
+    localStorage.setItem('tourSeen', TOUR_VER);
+  } catch {
+    // 저장을 못 하면 다음에 한 번 더 보여 줄 뿐
+  }
+  if (!save) showPicker();
+  else setInteractive(modal());
+}
+(tourEl.querySelector('.next') as HTMLElement).onclick = () => (tourAt === TOUR.length - 1 ? endTour() : showTour(tourAt + 1));
+(tourEl.querySelector('.prev') as HTMLElement).onclick = () => showTour(tourAt - 1);
+(tourEl.querySelector('.skip') as HTMLElement).onclick = endTour;
+function tourSeen() {
+  try {
+    return localStorage.getItem('tourSeen') === TOUR_VER;
+  } catch {
+    return false;
+  }
 }
 function adopt(id: string) {
   if (save && !confirm(`지금 키우는 ${sp().name}와(과) 작별하고 새로 입양할까요?`)) return;
@@ -846,7 +896,7 @@ function loop() {
     bubble('깃털을 넣었어요');
   }
   // 마우스가 가만히 있어도 거미가 그 아래로 오가면 클릭을 받을지 다시 정한다 (안 그러면 빈 곳 클릭이 먹힌다)
-  if (pickerEl.style.display !== 'flex' && !drag && !pet) setInteractive(!!hitTest(cursor.x, cursor.y));
+  if (!modal() && !drag && !pet) setInteractive(!!hitTest(cursor.x, cursor.y));
   render();
   // 가만히 쉴 땐 천천히 돌려 CPU를 아낀다
   const busy = feather || foods.length || hairs.length || deathAnim > performance.now() / 1000 - 8 || ['walk', 'web', 'stalk', 'lunge', 'flee', 'threat', 'kick', 'carry', 'play', 'pounce'].includes(m.mode);
@@ -873,6 +923,9 @@ function loop() {
       for (const ev of step(save, d, t, DAY)) onSim(ev, true);
     }
     if (kind() === 'fossorial' && save.phase === 'normal') hide(rand(5, 30));
-  } else showPicker();
+  }
+  // 처음 켰거나 새 기능이 생긴 뒤 처음이면 사용법 안내부터 (끝나면 입양 화면)
+  if (!tourSeen()) showTour();
+  else if (!save) showPicker();
   loop();
 })();

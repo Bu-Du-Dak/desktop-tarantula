@@ -112,6 +112,10 @@ function refreshTray() {
       applyOnTop();
     } },
     { label: '보이기/숨기기', click: () => (win?.isVisible() ? win.hide() : win?.showInactive()) },
+    { label: '사용법 보기', click: () => {
+      win?.showInactive();
+      cmd('tour');
+    } },
     { label: '새로 입양하기…', click: () => {
       win?.showInactive();
       cmd('adopt');

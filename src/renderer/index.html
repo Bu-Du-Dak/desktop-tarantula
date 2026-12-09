@@ -25,6 +25,15 @@
       #picker .card b { font-size: 14px; } #picker .card i { color: #a89878; font-size: 11px; }
       #picker .card .meta { font-size: 11px; color: #c9b99c; margin: 2px 0; } #picker .card .d { font-size: 11px; line-height: 1.45; }
       #picker .cancel { margin-top: 6px; background: none; color: #c9b99c; border: 2px solid #4a3c2e; padding: 6px 14px; cursor: pointer; }
+      #tour { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: #0006; }
+      #tour .box { background: #241f1a; color: #f3ead8; border: 3px solid #6b5640; padding: 20px 24px; width: min(520px, 92vw); box-sizing: border-box; box-shadow: 6px 6px 0 #0008; }
+      #tour .n { color: #a89878; font-size: 12px; }
+      #tour h1 { margin: 4px 0 10px; font-size: 19px; color: #e8b46a; }
+      #tour p { margin: 0 0 16px; font-size: 13px; line-height: 1.65; white-space: pre-line; }
+      #tour .btns { display: flex; gap: 6px; justify-content: flex-end; }
+      #tour button { background: #2f2822; color: #c9b99c; border: 2px solid #4a3c2e; padding: 6px 14px; font-size: 13px; cursor: pointer; }
+      #tour button.next { color: #241f1a; background: #e8b46a; border-color: #e8b46a; font-weight: bold; }
+      #tour .skip { margin-right: auto; }
     </style>
   </head>
   <body>
@@ -38,6 +47,14 @@
         <div class="tabs"></div>
         <div class="cols"></div>
         <button class="cancel">취소</button>
+      </div>
+    </div>
+    <div id="tour">
+      <div class="box">
+        <div class="n"></div>
+        <h1></h1>
+        <p></p>
+        <div class="btns"><button class="skip">건너뛰기</button><button class="prev">이전</button><button class="next">다음</button></div>
       </div>
     </div>
     <script type="module" src="./main.ts"></script>
