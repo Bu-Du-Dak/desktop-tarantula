@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { ADULT, cricketLen, DAY_MS, eat, eatSec, mealFill, feedsNeeded, legSpan, lifespanDays, moltGap, newSave, randomSex, step, wantsFood, type Save } from './sim';
+import { ADULT, cricketLen, DAY_MS, eat, eatSec, mealFill, feedsNeeded, legSpan, lifespanDays, moltGap, newSave, randomSex, silkAt, step, wantsFood, type Save } from './sim';
 import { SPECIES, SPECIES_LIST } from './species';
 
 const DAY = 1000;
@@ -108,4 +108,14 @@ it('먹성: 대식가는 빨리 배고파지고 한 마리로 덜 찬다', () =>
   expect(big.hunger).toBeGreaterThan(small.hunger);
   expect(mealFill(SPECIES.parahybana!)).toBeLessThan(mealFill(SPECIES.rosea!));
   expect(eatSec(SPECIES.parahybana!)).toBeLessThan(eatSec(SPECIES.rosea!));
+});
+
+describe('거미줄 감지', () => {
+  it('깐 실 가까이만 걸리고, 끊긴 자리(-1)와 먼 곳은 아니다', () => {
+    const w = { x: 50, y: 50, r: 10, seed: 1, pts: [-1, -1, 48, 50, 52, 50] };
+    expect(silkAt([w], 49, 51)).toBe(w);
+    expect(silkAt([w], 60, 50)).toBeUndefined();
+    expect(silkAt([w], -1, -1)).toBeUndefined();
+    expect(silkAt([], 50, 50)).toBeUndefined();
+  });
 });

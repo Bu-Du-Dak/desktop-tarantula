@@ -325,10 +325,11 @@ function hash(n: number) {
  *  도트가 아니라 화면 해상도로 가늘게. px = 화면 배율 */
 export function drawSilk(c: CanvasRenderingContext2D, w: Web, px: number) {
   const p = w.pts;
-  c.lineWidth = 0.5;
   c.lineCap = c.lineJoin = 'round';
-  for (let layer = 0; layer < 3; layer++) {
-    c.strokeStyle = `rgba(240,240,248,${layer ? 0.11 : 0.2})`;
+  // layer -1: 첫 겹 아래 옅은 그림자. 흰 배경에서도 실이 보이게 (어두운 배경에선 거의 티 안 남)
+  for (let layer = -1; layer < 3; layer++) {
+    c.lineWidth = layer < 0 ? 1.4 : 0.5;
+    c.strokeStyle = layer < 0 ? 'rgba(70,62,52,0.16)' : `rgba(240,240,248,${layer ? 0.11 : 0.2})`;
     c.beginPath();
     // 점 사이를 중간점 곡선으로 이어 부드럽게 (꺾인 직선이 아니라 늘어진 실처럼)
     let prev: [number, number] | null = null;
@@ -337,9 +338,9 @@ export function drawSilk(c: CanvasRenderingContext2D, w: Web, px: number) {
         prev = null;
         continue;
       }
-      const j = layer * 2.5;
-      const x = p[i]! * px + (hash(w.seed + i * 3 + layer * 100003) - 0.5) * j;
-      const y = p[i + 1]! * px + (hash(w.seed + i * 3 + 1 + layer * 100003) - 0.5) * j;
+      const l = Math.max(0, layer), j = l * 2.5;
+      const x = p[i]! * px + (hash(w.seed + i * 3 + l * 100003) - 0.5) * j;
+      const y = p[i + 1]! * px + (hash(w.seed + i * 3 + 1 + l * 100003) - 0.5) * j;
       if (!prev) c.moveTo(x, y);
       else c.quadraticCurveTo(prev[0], prev[1], (prev[0] + x) / 2, (prev[1] + y) / 2);
       prev = [x, y];
@@ -357,6 +358,50 @@ export function drawSilk(c: CanvasRenderingContext2D, w: Web, px: number) {
     c.quadraticCurveTo(((p[i]! + p[k]!) / 2) * px + 3, ((p[i + 1]! + p[k + 1]!) / 2) * px + 3, p[k]! * px, p[k + 1]! * px);
   }
   c.stroke();
+}
+
+// ---- 꾸미기 물건 (R = 크기 기준, 거미 크기에 맞춘다) ----
+const BARK: RGB = [116, 82, 52];
+
+/** 코르크 은신처: 반으로 쪼갠 나무껍질 터널을 위에서 본 모양. 거미 위에 덮어 그린다 */
+export function drawCork(r: Raster, x: number, y: number, R: number) {
+  ellipse(r, x, y, R * 1.2, R * 0.62, 0, BARK);
+  for (const k of [-0.3, 0, 0.3]) line(r, x - R * 0.95, y + k * R, x + R * 0.95, y + k * R * 0.8, shade(BARK, 0.7), 1);
+  ellipse(r, x - R * 1.15, y, R * 0.12, R * 0.45, 0, [30, 22, 14], false); // 터널 입구
+}
+
+/** 나뭇가지: 비스듬한 가지에 잔가지와 잎 몇 장 */
+export function drawBranch(r: Raster, x: number, y: number, R: number) {
+  const w = Math.max(2, Math.round(R * 0.22)), C: RGB = [104, 76, 48];
+  line(r, x - R * 1.6, y + R * 0.5, x + R * 1.6, y - R * 0.5, C, w);
+  line(r, x - R * 0.4, y + R * 0.12, x - R * 0.7, y - R * 0.6, C, Math.max(1, w - 1));
+  line(r, x + R * 0.6, y - R * 0.2, x + R * 1.0, y + R * 0.4, C, Math.max(1, w - 1));
+  for (const [lx, ly] of [[-0.7, -0.65], [1.0, 0.45], [1.6, -0.55]] as const) ellipse(r, x + lx * R, y + ly * R, R * 0.22, R * 0.12, 0.6, [86, 140, 64]);
+}
+
+/** 물그릇: 얕은 접시에 물 */
+export function drawWater(r: Raster, x: number, y: number, R: number) {
+  ellipse(r, x, y, R * 0.7, R * 0.6, 0, [160, 156, 148]);
+  ellipse(r, x, y, R * 0.52, R * 0.44, 0, [82, 136, 186], false);
+  r.px(x - R * 0.2, y - R * 0.15, [214, 232, 246]);
+  r.px(x - R * 0.2 + 1, y - R * 0.15, [214, 232, 246]);
+}
+
+/** 놀아 주는 깃털 장난감 (마우스를 따라다닌다). t = 시간, 살랑살랑 */
+export function drawFeather(r: Raster, x: number, y: number, t: number) {
+  const a = -0.9 + Math.sin(t * 6) * 0.25, fx = Math.cos(a), fy = Math.sin(a);
+  for (let i = 0; i <= 18; i++) {
+    const u = i - 2, half = i < 3 ? 0 : Math.sin(((i - 3) / 15) * Math.PI) * 5;
+    const cx = x + fx * u, cy = y + fy * u;
+    line(r, cx - fy * half, cy + fx * half, cx + fy * half, cy - fx * half, i % 4 ? [232, 104, 84] : [246, 214, 120], 1);
+  }
+  line(r, x - fx * 3, y - fy * 3, x + fx * 16, y + fy * 16, [250, 244, 232], 1);
+}
+
+/** 먹이가 실을 밟아 흔드는 진동: 퍼지는 고리 (t = 0~1) */
+export function drawRipple(r: Raster, x: number, y: number, R: number, t: number) {
+  const rr = R * (0.4 + t), n = Math.max(8, Math.round(rr * 4));
+  for (let i = 0; i < n; i++) r.px(x + Math.cos((i / n) * 6.283) * rr, y + Math.sin((i / n) * 6.283) * rr, [150, 146, 140], Math.round(200 * (1 - t)));
 }
 
 export const legColor = (sp: Species, instar: number) => paletteFor(sp, instar).legs;

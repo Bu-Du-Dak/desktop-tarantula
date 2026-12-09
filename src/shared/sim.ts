@@ -13,6 +13,17 @@ export interface Molt { x: number; y: number; instar: number; angle: number }
 /** 타란튤라 실 매트: 배 끝 실젖을 바닥에 대고 걸어 다닌 자취. pts = [x,y,x,y…], -1은 끊김 */
 export interface Web { x: number; y: number; r: number; seed: number; pts: number[] }
 export const WEB_MAX_PTS = 400;
+/** 사육자가 꾸며 주는 물건: 코르크 은신처, 나뭇가지, 물그릇 */
+export type DecorKind = 'cork' | 'branch' | 'water';
+export interface Decor { k: DecorKind; x: number; y: number }
+
+/** 이 자리에 깔린 실이 있으면 그 거미줄 (먹이가 밟으면 발이 엉키고 거미가 진동을 느낀다) */
+export function silkAt(webs: Web[], x: number, y: number, near = 3): Web | undefined {
+  for (const w of webs) {
+    if (Math.hypot(x - w.x, y - w.y) > w.r * 1.6 + near) continue;
+    for (let i = 0; i < w.pts.length; i += 2) if (w.pts[i]! >= 0 && Math.hypot(x - w.pts[i]!, y - w.pts[i + 1]!) < near) return w;
+  }
+}
 
 export interface Save {
   v: 1;
@@ -29,6 +40,9 @@ export interface Save {
   /** 먹고 남은 찌꺼기 덩어리 (사육자가 치워 줘야 한다) */
   boluses: { x: number; y: number; r: number }[];
   webs: Web[];
+  decor: Decor[];
+  /** 친밀도 0~1: 먹이·놀이·쓰다듬기로 쌓이고, 높을수록 덜 예민하게 군다 */
+  bond: number;
   pos: { x: number; y: number };
   savedAt: number;
   /** 성체가 되는 순간 정해지는 수명 끝 (그 전엔 null) */
@@ -38,7 +52,7 @@ export interface Save {
 export function newSave(speciesId: string, now: number, pos: { x: number; y: number }, sex: Sex = 'female'): Save {
   return {
     v: 1, speciesId, sex, diesAt: null, instar: 1, fed: 0, lastMoltAt: now, hunger: 0.5,
-    phase: 'normal', phaseUntil: 0, molts: [], boluses: [], webs: [], pos, savedAt: now,
+    phase: 'normal', phaseUntil: 0, molts: [], boluses: [], webs: [], decor: [], bond: 0, pos, savedAt: now,
   };
 }
 

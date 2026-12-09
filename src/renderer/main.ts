@@ -1,7 +1,7 @@
 import type { TaraApi } from '../preload';
-import { ADULT, isOld, lifespanDays, matureMale, randomSex, sexKnown, bodyLen, cricketLen, DAY_MS, eat, eatSec, feedsNeeded, legSpan, newSave, realCm, stageName, step, wantsFood, type Save, type SimEvent, type Web, WEB_MAX_PTS } from '../shared/sim';
+import { ADULT, isOld, lifespanDays, matureMale, randomSex, sexKnown, bodyLen, cricketLen, DAY_MS, eat, eatSec, feedsNeeded, legSpan, newSave, realCm, silkAt, stageName, step, wantsFood, type Decor, type DecorKind, type Save, type SimEvent, type Web, WEB_MAX_PTS } from '../shared/sim';
 import { KIND_NAME, TEMPER_NAME, SPECIES, SPECIES_LIST, type Kind } from '../shared/species';
-import { drawBolus, drawBurrow, drawCricket, drawFlower, drawGhost, drawSilk, drawWorm, drawSpider, legColor, Raster } from './draw';
+import { drawBolus, drawBranch, drawBurrow, drawCork, drawCricket, drawFeather, drawFlower, drawGhost, drawRipple, drawSilk, drawWater, drawWorm, drawSpider, legColor, Raster } from './draw';
 
 declare global {
   interface Window { tara: TaraApi }
@@ -51,10 +51,10 @@ let save: Save | null = null;
 type FoodKind = 'cricket' | 'worm';
 const FOOD_NAME: Record<FoodKind, string> = { cricket: '귀뚜라미', worm: '밀웜' };
 /** 먹이: 귀뚜라미는 통통 뛰고, 밀웜은 꿈틀꿈틀 천천히 긴다 */
-interface Prey { kind: FoodKind; x: number; y: number; ang: number; len: number; t: number; air: number; vx: number; vy: number }
+interface Prey { kind: FoodKind; x: number; y: number; ang: number; len: number; t: number; air: number; vx: number; vy: number; silk?: Web }
 /** 먹는 데 걸리는 시간(초) */
 let foods: Prey[] = [];
-type Mode = 'rest' | 'walk' | 'web' | 'stalk' | 'lunge' | 'eat' | 'hide' | 'flee' | 'threat' | 'kick' | 'carry';
+type Mode = 'rest' | 'walk' | 'web' | 'stalk' | 'lunge' | 'eat' | 'hide' | 'flee' | 'threat' | 'kick' | 'carry' | 'play' | 'pounce';
 const m = {
   x: 0, y: 0, ang: 0, gait: 0, mode: 'rest' as Mode, t: 3, tx: 0, ty: 0,
   then: undefined as (() => void) | undefined, prey: undefined as Prey | undefined,
@@ -67,6 +67,11 @@ const sp = () => SPECIES[save!.speciesId]!;
 const kind = (): Kind => sp().kind;
 const span = () => legSpan(sp(), save!.instar);
 const L = () => bodyLen(sp(), save!.instar);
+/** 꾸미기 물건 크기: 거미에 맞추되 작은 스파이더링 때도 보이게 */
+const decorR = () => Math.max(8, span() * 0.6);
+const decorOf = (k: DecorKind) => save!.decor.filter((d) => d.k === k);
+const nearest = <T extends { x: number; y: number }>(a: T[]) => a.sort((p, q) => dist(m, p) - dist(m, q))[0];
+const fond = (n: number) => (save!.bond = Math.min(1, save!.bond + n));
 
 // ---- 말풍선 ----
 let bubbleTimer = 0;
@@ -85,7 +90,7 @@ const persist = () => save && api.save(snapshot());
 // 화면이 작아지면(외부 모니터 → 노트북) 밖에 남은 껍질·찌꺼기는 안으로 당기고, 밖의 거미줄은 걷는다
 addEventListener('resize', () => {
   if (!save) return;
-  for (const o of [...save.molts, ...save.boluses]) Object.assign(o, { x: clamp(o.x, 3, W - 3), y: clamp(o.y, 3, H - 3) });
+  for (const o of [...save.molts, ...save.boluses, ...save.decor]) Object.assign(o, { x: clamp(o.x, 3, W - 3), y: clamp(o.y, 3, H - 3) });
   save.webs = save.webs.filter((w) => w.x < W && w.y < H);
 });
 addEventListener('beforeunload', () => {
@@ -102,11 +107,12 @@ function walkTo(x: number, y: number, then?: () => void) {
   Object.assign(m, { mode: 'walk', tx: clamp(x, 4, W - 4), ty: clamp(y, 4, H - 4), then, hidden: false });
 }
 
-/** 쉴 곳: 버로우성은 굴, 나머지는 가장 촘촘한 거미줄 (없으면 지금 자리) */
+/** 쉴 곳: 버로우성은 굴, 배회성은 코르크 은신처, 나무위성은 가장 촘촘한 거미줄이나 나뭇가지 (없으면 지금 자리) */
 function home() {
   if (kind() === 'fossorial') return burrow();
+  if (kind() === 'terrestrial') return nearest(decorOf('cork')) ?? { x: m.x, y: m.y };
   const w = [...save!.webs].sort((a, b) => b.pts.length - a.pts.length)[0];
-  return w ?? { x: m.x, y: m.y };
+  return w ?? nearest(decorOf('branch')) ?? { x: m.x, y: m.y };
 }
 
 /** 기분 내키면 근처 거미줄을 보강하거나, 지금 있는 곳(버로우성은 굴 입구)에 새로 친다 */
@@ -139,6 +145,13 @@ function decide() {
       Object.assign(m, { mode: 'web', t: rand(10, 18), tx: w.x, ty: w.y, web: w });
     });
   }
+  // 꾸며 준 물건: 배회성은 코르크 밑, 나무위성은 가지 위에서 쉬고, 누구나 가끔 물을 마신다
+  const fav = nearest(decorOf(kind() === 'terrestrial' ? 'cork' : 'branch'));
+// 코르크는 머리만 터널(왼쪽)에 들이밀고 엉덩이·다리는 밖에 보이게
+  if (fav && kind() === 'terrestrial' && Math.random() < 0.35) return walkTo(fav.x + decorR() * 1.25, fav.y, () => Object.assign(rest(rand(40, 120)), { ang: Math.PI }));
+  if (fav && kind() === 'arboreal' && Math.random() < 0.35) return walkTo(fav.x + rand(-2, 2), fav.y + rand(-2, 2), () => rest(rand(40, 120)));
+  const water = nearest(decorOf('water'));
+  if (water && Math.random() < 0.1) return walkTo(water.x + decorR() * 0.5 + L() * 0.6, water.y, () => Object.assign(rest(rand(6, 14)), { ang: Math.PI }));
   // 버로우성도 가끔은 굴 밖으로 나와 굴 근처를 한 바퀴 돌고 들어간다
   if (kind() === 'fossorial' && q < 0.55) {
     const b = burrow();
@@ -163,12 +176,21 @@ function decide() {
 function huntCheck(): boolean {
   if (!wantsFood(save!) || !foods.length) return false;
   const reach = m.mode === 'hide' ? span() * 1.4 + 12 : span() * 2.5 + 40;
-  let best: Prey | undefined, bd = reach;
-  for (const c of foods) if (dist(m, c) < bd) [best, bd] = [c, dist(m, c)];
+  // 실을 밟은 먹이는 멀어도 진동으로 알아챈다 (그 거미줄 가까이 있으면. 굴 속이면 입구에 깐 줄)
+  const at = m.hidden ? burrow() : m;
+  const felt = (c: Prey) => !!c.silk && dist(at, c.silk) < c.silk.r + span() * 2 + 10;
+  let best: Prey | undefined, bd = Infinity;
+  for (const c of foods) if ((dist(m, c) < reach || felt(c)) && dist(m, c) < bd) [best, bd] = [c, dist(m, c)];
   if (!best) return false;
+  if (bd >= reach && performance.now() > feltBubbleAt) {
+    feltBubbleAt = performance.now() + 60_000;
+    bubble('거미줄이 흔들려요! 먹이를 알아챘어요');
+  }
   Object.assign(m, { prey: best, hidden: false, mode: bd < L() * 2 + best.len ? 'lunge' : 'stalk' });
   return true;
 }
+
+let feltBubbleAt = 0;
 
 function moveToward(tx: number, ty: number, spd: number, dt: number, turn = 4): boolean {
   const dx = tx - m.x, dy = ty - m.y, d = Math.hypot(dx, dy);
@@ -209,7 +231,7 @@ let hairs: { x: number; y: number; vx: number; vy: number; life: number }[] = []
 
 /** 반응할 기분인지: 3번에 1번꼴. 한 번 정하면 몇 초는 다시 묻지 않는다 (마우스를 대고 흔들어도 매번 반응하지 않게) */
 function moody(now: number) {
-  const yes = Math.random() < 0.35;
+  const yes = Math.random() < 0.35 * (1 - 0.6 * (save?.bond ?? 0)); // 친해질수록 덜 예민하다
   calmUntil = now + (yes ? rand(6, 10) : rand(3, 6));
   return yes;
 }
@@ -218,7 +240,7 @@ function moody(now: number) {
 function react() {
   const s = save;
   if (!s || (s.phase !== 'normal' && s.phase !== 'premolt')) return;
-  if (!['rest', 'walk', 'web', 'stalk', 'hide'].includes(m.mode)) return;
+  if (feather || !['rest', 'walk', 'web', 'stalk', 'hide'].includes(m.mode)) return; // 깃털 놀이 중엔 놀이 반응만
   const now = performance.now() / 1000;
   if (now < calmUntil) return;
   if (m.hidden) {
@@ -227,6 +249,11 @@ function react() {
     if (s.phase !== 'normal' || sp().temper !== 'defensive' || dist(cursor, burrow()) > span() * 0.7 + 10 || !moody(now)) return;
     m.hidden = false;
   } else if (dist(cursor, m) > span() * 0.7 + 8 || !moody(now)) return;
+  startle();
+}
+
+/** 종의 성격대로: 도망 / 슬금슬금 비킴 / 앞다리 들고 위협 / 털 날리기 */
+function startle() {
   const away = Math.atan2(m.y - cursor.y, m.x - cursor.x);
   const to = (d: number) => [clamp(m.x + Math.cos(away) * d, 4, W - 4), clamp(m.y + Math.sin(away) * d, 4, H - 4)] as const;
   switch (sp().temper) {
@@ -243,6 +270,41 @@ function react() {
     case 'kicker':
       return void Object.assign(m, { mode: 'kick', t: rand(1.5, 2.5), actT: 0, prey: undefined });
   }
+}
+
+// ---- 깃털 놀이 ----
+const sec = () => performance.now() / 1000;
+let feather = false, featherIdle = 0, playCool = 0;
+/** 마우스(깃털)가 움직이는 빠르기, 게임 칸/초 */
+let cursorSpd = 0;
+
+/** 깃털이 가까이 오면 놀이 시작. 버로우성은 굴 입구 앞에서 흔들어야 나온다 */
+function playCheck(): boolean {
+  if (!feather || save!.phase !== 'normal' || sec() < playCool) return false;
+  if (m.hidden ? dist(cursor, burrow()) > span() * 2 + 30 : dist(cursor, m) > span() * 4 + 60) return false;
+  Object.assign(m, { mode: 'play', hidden: false, prey: undefined });
+  return true;
+}
+
+// ---- 쓰다듬기 ----
+let pet: { rub: number; done: boolean } | null = null;
+let petGainAt = 0;
+/** 몸을 살살 문지르면: 온순하거나 친해진 녀석은 가만히, 나머지는 성격대로 싫어한다 */
+function petted() {
+  const s = save!;
+  if (s.phase !== 'normal' || m.hidden || !['rest', 'walk', 'web', 'play'].includes(m.mode)) return;
+  const t = sp().temper;
+  if (t === 'calm' || s.bond > 0.6) {
+    if (performance.now() > petGainAt) {
+      fond(0.02);
+      petGainAt = performance.now() + 30_000; // 계속 문질러도 30초에 한 번만 친해진다
+    }
+    rest(rand(6, 12));
+    return bubble(t === 'calm' ? '가만히 쓰다듬게 해 줘요' : '친해져서 쓰다듬어도 가만히 있어요');
+  }
+  calmUntil = sec() + rand(6, 10);
+  startle();
+  bubble({ skittish: '깜짝 놀라 달아났어요', defensive: '싫대요! 앞다리를 번쩍 들었어요', kicker: '싫대요! 배 털을 긁어 날려요' }[t]);
 }
 
 function moveHairs(dt: number) {
@@ -263,7 +325,7 @@ function think(dt: number) {
   const preyGone = () => !m.prey || !foods.includes(m.prey) || !wantsFood(s);
   switch (m.mode) {
     case 'walk':
-      if (huntCheck()) break;
+      if (huntCheck() || playCheck()) break;
       if (moveToward(m.tx, m.ty, walkSpd(spd, dt), dt)) {
         const f = m.then;
         rest(5);
@@ -273,11 +335,11 @@ function think(dt: number) {
       break;
     case 'rest':
     case 'hide':
-      if (huntCheck()) break;
+      if (huntCheck() || playCheck()) break;
       if ((m.t -= dt) <= 0) decide();
       break;
     case 'web': {
-      if (huntCheck()) break;
+      if (huntCheck() || playCheck()) break;
       m.t -= dt;
       // 배 끝 실젖을 바닥에 대고 이리저리 천천히 걸으며 실을 깐다
       const w = m.web!;
@@ -312,14 +374,15 @@ function think(dt: number) {
       if (dist(m, m.prey!) < L() * 0.7 + m.prey!.len * 0.5) {
         foods = foods.filter((c) => c !== m.prey);
         const got = { kind: m.prey!.kind, len: m.prey!.len }, h = home();
-        // 버로우성은 굴로, 나무위성은 제 거미줄 은신처로 물고 가서 먹는다. 배회성은 그 자리에서
-        if (kind() !== 'terrestrial' && dist(m, h) > 6) Object.assign(m, { mode: 'carry', eating: got, prey: undefined, tx: h.x, ty: h.y });
+        // 버로우성은 굴로, 나무위성은 제 거미줄·가지로, 배회성은 코르크 밑으로 물고 가서 먹는다 (쉴 곳이 없으면 그 자리에서)
+        if (dist(m, h) > 6) Object.assign(m, { mode: 'carry', eating: got, prey: undefined, tx: h.x, ty: h.y });
         else Object.assign(m, { mode: 'eat', t: eatSec(sp()), eating: got, prey: undefined });
       }
       break;
     case 'eat':
       if ((m.t -= dt) <= 0) {
         eat(s);
+        fond(0.02);
         // 다 먹고 남은 찌꺼기를 뭉쳐 버린다. 굴 속에서 먹었으면 입구 밖으로 내놓는다
         const b = m.hidden ? { x: burrow().x - span() * 0.4 - rand(3, 10), y: burrow().y - rand(0, 8) } : { x: m.x + Math.cos(m.ang) * L() * 0.6, y: m.y + Math.sin(m.ang) * L() * 0.6 };
         s.boluses.push({ x: clamp(b.x, 3, W - 3), y: clamp(b.y, 3, H - 3), r: Math.max(2.5, (m.eating?.len ?? 4) * 0.35) });
@@ -332,6 +395,39 @@ function think(dt: number) {
     case 'carry':
       // 먹이를 문 채 집으로. 굴에 닿으면 들어가서 먹는다
       if (moveToward(m.tx, m.ty, spd * 0.7, dt)) Object.assign(m, { mode: 'eat', t: eatSec(sp()), hidden: kind() === 'fossorial' });
+      break;
+    case 'play': {
+      // 깃털 쪽으로 살금살금. 코앞이면 성격대로: 덮치기 / 더듬어 보기 / 털 날리기 / (휙 휘두르면) 도망
+      if (!feather || s.phase !== 'normal') return void rest(rand(3, 8));
+      if (huntCheck()) break;
+      const d = dist(cursor, m), t = sp().temper;
+      if (d > span() * 5 + 80) return void rest(rand(2, 5)); // 놓쳤다
+      if (t === 'skittish' && cursorSpd > 120 && d < span() * 1.5 + 10) {
+        playCool = sec() + rand(4, 8);
+        return startle();
+      }
+      if (d > L() * 1.6 + 4) {
+        moveToward(cursor.x, cursor.y, walkSpd(spd, dt) * 0.45, dt);
+        break;
+      }
+      if (t === 'calm') {
+        playCool = sec() + rand(4, 9);
+        fond(0.004);
+        return void rest(rand(3, 8));
+      }
+      if (t === 'kicker' && Math.random() < 0.35) {
+        playCool = sec() + rand(3, 6);
+        return void Object.assign(m, { mode: 'kick', t: rand(1, 1.8), actT: 0 });
+      }
+      Object.assign(m, { mode: 'pounce', tx: cursor.x, ty: cursor.y });
+      break;
+    }
+    case 'pounce':
+      if (moveToward(m.tx, m.ty, spd * 4, dt, 12)) {
+        fond(0.005);
+        playCool = sec() + rand(1, 3);
+        rest(rand(1, 2.5));
+      }
       break;
     case 'flee':
       // 후다닥: 평소의 몇 배로 튀어 달아났다가 그 자리에 얼어붙는다
@@ -367,14 +463,16 @@ function think(dt: number) {
 
 function moveFoods(dt: number) {
   for (const c of foods) {
+    c.silk = save ? silkAt(save.webs, c.x, c.y) : undefined;
+    const slow = c.silk ? 0.3 : 1; // 실에 발이 엉켜 굼떠진다
     if (c.kind === 'worm') {
       // 방향을 조금씩 틀며 기다가 가끔 멈칫
       c.t -= dt;
       if (c.t < -rand(1, 3)) c.t = rand(2, 6);
       if (c.t > 0) {
         c.ang += rand(-1, 1) * dt * 2.5;
-        c.x += Math.cos(c.ang) * c.len * 0.5 * dt;
-        c.y += Math.sin(c.ang) * c.len * 0.5 * dt;
+        c.x += Math.cos(c.ang) * c.len * 0.5 * slow * dt;
+        c.y += Math.sin(c.ang) * c.len * 0.5 * slow * dt;
         if (c.x < 3 || c.x > W - 3 || c.y < 3 || c.y > H - 3) c.ang += Math.PI;
         c.x = clamp(c.x, 3, W - 3);
         c.y = clamp(c.y, 3, H - 3);
@@ -391,8 +489,8 @@ function moveFoods(dt: number) {
       c.y = clamp(c.y, 3, H - 3);
     } else if ((c.t -= dt) <= 0) {
       c.ang += rand(-1.3, 1.3);
-      const d = c.len * rand(2, 6);
-      Object.assign(c, { air: 0.25, vx: (Math.cos(c.ang) * d) / 0.25, vy: (Math.sin(c.ang) * d) / 0.25, t: rand(1, 4) });
+      const d = c.len * rand(2, 6) * slow;
+      Object.assign(c, { air: 0.25, vx: (Math.cos(c.ang) * d) / 0.25, vy: (Math.sin(c.ang) * d) / 0.25, t: rand(1, 4) / slow });
     }
   }
 }
@@ -448,6 +546,7 @@ function statusLines(): string[] {
     sexLine,
     phase,
     s.phase === 'dead' ? '' : s.instar >= ADULT ? (s.sex === 'male' ? '성숙 수컷은 더 탈피하지 않아요' : '다 자란 성체 (가끔 탈피해요)') : `다음 탈피까지 먹이 ${Math.min(s.fed, feedsNeeded(s.instar))}/${feedsNeeded(s.instar)}`,
+    s.phase === 'dead' ? '' : `친밀도 ${'♥'.repeat(Math.round(s.bond * 5))}${'♡'.repeat(5 - Math.round(s.bond * 5))}`,
     ...(s.molts.length ? [`바닥에 탈피 껍질 ${s.molts.length}개`] : []),
     ...(s.boluses.length ? [`먹이 찌꺼기 ${s.boluses.length}개 (클릭해서 치워 주세요)`] : []),
   ].filter(Boolean);
@@ -475,12 +574,34 @@ function releaseFood(kind: FoodKind) {
   else if (!wantsFood(save)) bubble('아직 배가 안 고파 보여요', x, y);
 }
 
+const DECOR_NAME: Record<DecorKind, string> = { cork: '코르크 은신처', branch: '나뭇가지', water: '물그릇' };
+/** 꾸미기: 은신처는 아래쪽, 가지는 위쪽, 물그릇은 거미 근처에 놓는다. 끌어서 옮기고 클릭하면 치운다 */
+function addDecor(k: DecorKind) {
+  const s = save!;
+  if (s.decor.length >= 8) return bubble('꾸미기 물건이 이미 많아요');
+  const R = decorR(), lo = R * 2;
+  const x = k === 'water' ? m.x + rand(-1, 1) * (span() + 30) : rand(lo, W - lo);
+  const y = k === 'branch' ? rand(lo, Math.max(lo + 1, H * 0.3)) : k === 'cork' ? rand(Math.min(H * 0.7, H - lo - 1), H - lo) : m.y + rand(-20, 20);
+  const d: Decor = { k, x: clamp(x, lo, W - lo), y: clamp(y, lo, H - lo) };
+  s.decor.push(d);
+  const used = k === 'water' || (k === 'cork' ? kind() === 'terrestrial' : kind() === 'arboreal');
+  bubble(`${DECOR_NAME[k]}를 놓았어요. 끌어서 옮기고, 클릭하면 치워요${used ? '' : `\n(${KIND_NAME[kind()]}이라 잘 안 쓸지도 몰라요)`}`, d.x, d.y - R);
+}
+
 api.onCmd((c) => {
   if (c === 'adopt') return showPicker();
   if (!save) return;
   if (c === 'cricket' || c === 'worm') releaseFood(c);
   if (c === 'cleanMolts') Object.assign(save, { molts: [], boluses: [] });
   if (c === 'clearWebs') save.webs = [];
+  if (c === 'cork' || c === 'branch' || c === 'water') addDecor(c);
+  if (c === 'clearDecor') save.decor = [];
+  if (c === 'toy') {
+    feather = !feather;
+    featherIdle = 0;
+    if (!feather) bubble('깃털을 넣었어요');
+    else bubble(save.phase === 'normal' ? '깃털을 꺼냈어요. 마우스로 거미 앞에서 살랑살랑 흔들어 보세요\n(메뉴에서 다시 누르면 넣어요)' : '지금은 탈피 때문에 놀 기분이 아니에요');
+  }
   if (c === 'devAge') {
     if (save.diesAt === null) bubble('성체가 돼야 수명이 정해져요. 먼저 다음 탈피로 키워 주세요');
     else if (save.phase !== 'dead') {
@@ -502,12 +623,15 @@ api.onCmd((c) => {
   persist();
 });
 
-type Hit = { k: 'spider' } | { k: 'bolus'; i: number } | { k: 'cricket'; c: Prey } | { k: 'molt'; i: number } | { k: 'web'; w: Web };
+type Hit = { k: 'spider' } | { k: 'decor'; d: Decor } | { k: 'bolus'; i: number } | { k: 'cricket'; c: Prey } | { k: 'molt'; i: number } | { k: 'web'; w: Web };
 function hitTest(x: number, y: number): Hit | null {
   if (!save) return null;
   const p = { x, y };
   for (const c of foods) if (dist(p, c) < c.len + 2) return { k: 'cricket', c };
   if (m.hidden ? dist(p, burrow()) < 10 : dist(p, m) < L() * 0.8 + 2) return { k: 'spider' };
+  const R = decorR();
+  const d = save.decor.findLast((o) => dist(p, o) < R * (o.k === 'branch' ? 1.3 : o.k === 'cork' ? 1 : 0.7));
+  if (d) return { k: 'decor', d };
   const i = save.molts.findIndex((o) => dist(p, o) < bodyLen(sp(), o.instar) * 0.7 + 2);
   if (i >= 0) return { k: 'molt', i };
   const bi = save.boluses.findIndex((o) => dist(p, o) < o.r + 3);
@@ -523,32 +647,56 @@ function setInteractive(on: boolean) {
   if (on !== interactive) api.interactive(on);
   interactive = on;
 }
+let lastMove = 0;
 addEventListener('mousemove', (e) => {
-  cursor = { x: e.clientX / PIX, y: e.clientY / PIX };
+  const p = { x: e.clientX / PIX, y: e.clientY / PIX }, t = performance.now();
+  cursorSpd = Math.max(cursorSpd, dist(p, cursor) / Math.max(0.016, (t - lastMove) / 1000));
+  lastMove = t;
+  if (pet && !pet.done && save && dist(p, m) < span() * 0.8 + 4) {
+    pet.rub += Math.min(dist(p, cursor), 10);
+    if (pet.rub > 25) {
+      pet.done = true;
+      petted();
+    }
+  }
+  cursor = p;
+  featherIdle = 0;
   if (pickerEl.style.display !== 'flex' && !drag) react();
-  if (pickerEl.style.display === 'flex' || drag) return setInteractive(true);
-  const hit = hitTest(e.clientX / PIX, e.clientY / PIX);
+  if (pickerEl.style.display === 'flex' || drag || pet) return setInteractive(true);
+  const hit = hitTest(p.x, p.y);
   setInteractive(!!hit);
   cv.style.cursor = hit ? 'pointer' : '';
 });
-/** 귀뚜라미 끌기. 조금만 움직이면 클릭(빼기)으로 본다 */
-let drag: { x: number; y: number; moved: boolean; c: Prey } | null = null;
+/** 먹이·꾸미기 물건 끌기. 조금만 움직이면 클릭(치우기)으로 본다 */
+let drag: { x: number; y: number; moved: boolean; o: Prey | Decor } | null = null;
 addEventListener('mousemove', (e) => {
   if (!drag || !save) return;
   if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4) drag.moved = true;
   if (!drag.moved) return;
-  const x = e.clientX / PIX, y = e.clientY / PIX;
-  Object.assign(drag.c, { x: clamp(x, 3, W - 3), y: clamp(y, 3, H - 3), air: 0, t: 1.5 }); // 잡고 있는 동안은 안 뛴다
+  Object.assign(drag.o, { x: clamp(e.clientX / PIX, 3, W - 3), y: clamp(e.clientY / PIX, 3, H - 3) });
+  if ('air' in drag.o) Object.assign(drag.o, { air: 0, t: 1.5 }); // 잡고 있는 동안은 안 뛴다
 });
 addEventListener('mouseup', () => {
+  if (pet && !pet.done && pet.rub < 4) bubble(statusLines().slice(0, 6).join('\n'));
+  pet = null;
   if (!drag) return;
-  if (!drag.moved) foods = foods.filter((c) => c !== drag!.c);
+  const o = drag.o;
+  if ('air' in o) {
+    if (!drag.moved) foods = foods.filter((c) => c !== o);
+  } else {
+    if (!drag.moved) {
+      save!.decor = save!.decor.filter((d) => d !== o);
+      bubble(`${DECOR_NAME[o.k]}를 치웠어요`, o.x, o.y);
+    }
+    persist();
+  }
   drag = null;
 });
 cv.addEventListener('mousedown', (e) => {
   const hit = hitTest(e.clientX / PIX, e.clientY / PIX);
   if (!hit) return;
-  if (hit.k === 'cricket') drag = { x: e.clientX, y: e.clientY, moved: false, c: hit.c };
+  if (hit.k === 'cricket') drag = { x: e.clientX, y: e.clientY, moved: false, o: hit.c };
+  else if (hit.k === 'decor') drag = { x: e.clientX, y: e.clientY, moved: false, o: hit.d };
   else if (hit.k === 'molt') {
     const [o] = save!.molts.splice(hit.i, 1);
     bubble(`${o!.instar}령 때 벗은 껍질을 치웠어요`, o!.x, o!.y);
@@ -561,7 +709,7 @@ cv.addEventListener('mousedown', (e) => {
     save!.webs = save!.webs.filter((w) => w !== hit.w);
     if (m.web === hit.w && m.mode === 'web') rest(rand(10, 30)); // 치던 줄이 없어지면 그만둔다
     persist();
-  } else bubble(statusLines().slice(0, 5).join('\n'));
+  } else pet = { rub: 0, done: false }; // 거미: 떼면 상태를 보여 주고, 누른 채 문지르면 쓰다듬기
 });
 
 // ---- 입양 ----
@@ -633,11 +781,16 @@ function render() {
       const b = burrow();
       drawBurrow(r, b.x, b.y, Math.max(4, span() * 0.22), m.hidden, legColor(x, save.instar), m.hidden && save.phase !== 'normal' && save.phase !== 'dead');
     }
+    for (const d of save.decor) if (d.k === 'water') drawWater(r, d.x, d.y, decorR());
+    else if (d.k === 'branch') drawBranch(r, d.x, d.y, decorR());
     for (const o of save.boluses) drawBolus(r, o.x, o.y, o.r);
     for (const o of save.molts) drawSpider(r, x, o.instar, bodyLen(x, o.instar), o.x, o.y, o.angle, { pose: 'exuvia' });
   }
   const now = performance.now() / 1000;
-  for (const c of foods) c.kind === 'worm' ? drawWorm(r, c.x, c.y, c.ang, c.len, now + c.len) : drawCricket(r, c.x, c.y, c.ang, c.len, c.air > 0);
+  for (const c of foods) {
+    if (c.silk) drawRipple(r, c.x, c.y, c.len * 1.2, (now * 1.2 + c.len) % 1); // 실이 떨린다
+    c.kind === 'worm' ? drawWorm(r, c.x, c.y, c.ang, c.len, now + c.len) : drawCricket(r, c.x, c.y, c.ang, c.len, c.air > 0);
+  }
   if (save && (!m.hidden || save.phase === 'dead')) {
     const s = save, dead = s.phase === 'dead';
     if (dead) drawFlower(r, m.x + L() * 0.9, m.y + L() * 0.5);
@@ -656,6 +809,9 @@ function render() {
       eating: (m.mode === 'eat' || m.mode === 'carry') && m.eating ? { ...m.eating, left: m.mode === 'carry' ? 1 : m.t / eatSec(sp()), chew: now } : undefined,
     });
   }
+  // 코르크는 거미 위에 덮는다: 밑으로 기어 들어가 숨은 것처럼
+  for (const d of save?.decor ?? []) if (d.k === 'cork') drawCork(r, d.x, d.y, decorR());
+  if (feather) drawFeather(r, cursor.x, cursor.y, now);
   for (const h of hairs) r.px(h.x, h.y, [236, 226, 204], Math.round(220 * h.life));
   // 죽은 직후 8초 동안 영혼이 떠오른다
   const ghostT = (now - deathAnim) / 8;
@@ -683,11 +839,17 @@ function loop() {
   }
   moveFoods(dt);
   moveHairs(dt);
+  cursorSpd *= 0.8;
+  // 한동안 마우스를 안 움직이면 깃털은 알아서 넣는다
+  if (feather && (featherIdle += dt) > 60) {
+    feather = false;
+    bubble('깃털을 넣었어요');
+  }
   // 마우스가 가만히 있어도 거미가 그 아래로 오가면 클릭을 받을지 다시 정한다 (안 그러면 빈 곳 클릭이 먹힌다)
-  if (pickerEl.style.display !== 'flex' && !drag) setInteractive(!!hitTest(cursor.x, cursor.y));
+  if (pickerEl.style.display !== 'flex' && !drag && !pet) setInteractive(!!hitTest(cursor.x, cursor.y));
   render();
   // 가만히 쉴 땐 천천히 돌려 CPU를 아낀다
-  const busy = foods.length || hairs.length || deathAnim > performance.now() / 1000 - 8 || ['walk', 'web', 'stalk', 'lunge', 'flee', 'threat', 'kick', 'carry'].includes(m.mode);
+  const busy = feather || foods.length || hairs.length || deathAnim > performance.now() / 1000 - 8 || ['walk', 'web', 'stalk', 'lunge', 'flee', 'threat', 'kick', 'carry', 'play', 'pounce'].includes(m.mode);
   setTimeout(loop, busy ? 40 : 120);
 }
 
@@ -698,6 +860,8 @@ function loop() {
     save = { ...newSave(raw.speciesId, Date.now(), { x: W / 2, y: H / 2 }, randomSex()), ...raw } as Save;
     // 예전 저장: 이미 성체인데 수명이 없으면 지금부터 센다
     if (save.instar >= ADULT && save.diesAt == null) save.diesAt = Date.now() + lifespanDays(sp(), save.sex) * DAY;
+    save.decor = Array.isArray(save.decor) ? save.decor.filter((d) => ['cork', 'branch', 'water'].includes(d?.k)) : [];
+    save.bond = clamp(Number(save.bond) || 0, 0, 1);
     save.webs = Array.isArray(save.webs) ? save.webs.filter((w) => Array.isArray(w?.pts)) : []; // 예전 모양 거미줄 저장은 버린다
     m.x = clamp(save.pos.x, 4, W - 4);
     m.y = clamp(save.pos.y, 4, H - 4);
