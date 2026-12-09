@@ -379,18 +379,25 @@ export function drawBranch(r: Raster, x: number, y: number, R: number) {
   for (const [lx, ly] of [[-0.7, -0.65], [1.0, 0.45], [1.6, -0.55]] as const) ellipse(r, x + lx * R, y + ly * R, R * 0.22, R * 0.12, 0.6, [86, 140, 64]);
 }
 
-/** 물그릇: 얕은 접시. level = 물 양 0~1 (줄수록 물이 작아지고, 다 마르면 바닥에 물때만) */
+/** 물그릇: 살짝 비스듬히 내려다본 도자기 그릇. 두꺼운 테두리 · 바깥 옆면 · 안쪽 벽 그늘 · 물.
+ *  level = 물 양 0~1 (줄수록 수면이 내려가 안쪽 벽이 더 보이고, 다 마르면 바닥에 물 자국만) */
 export function drawWater(r: Raster, x: number, y: number, R: number, level: number) {
-  ellipse(r, x, y, R * 0.7, R * 0.6, 0, [160, 156, 148]);
-  ellipse(r, x, y, R * 0.52, R * 0.44, 0, [128, 122, 112], false);
+  const rx = R * 0.75, ry = R * 0.55;
+  ellipse(r, x, y + ry * 0.28, rx, ry, 0, [104, 88, 76], false); // 바깥 옆면
+  ellipse(r, x, y, rx, ry, 0, [178, 160, 140]); // 테두리 윗면
+  const ix = rx * 0.72, iy = ry * 0.66;
+  ellipse(r, x, y, ix, iy, 0, [96, 82, 72], false); // 안쪽 벽 (그늘)
+  ellipse(r, x, y + iy * 0.25, ix * 0.92, iy * 0.75, 0, [124, 108, 94], false); // 그릇 바닥
   if (level <= 0.02) {
-    for (const [dx, dy] of [[-0.2, 0.1], [0.15, -0.1], [0.1, 0.2]] as const) r.px(x + dx * R, y + dy * R, [176, 168, 150]);
+    for (const [dx, dy] of [[-0.3, 0.2], [0.2, 0.05], [0.05, 0.4]] as const) r.px(x + dx * ix, y + dy * iy, [160, 146, 128]);
     return;
   }
-  const k = 0.35 + 0.65 * level;
-  ellipse(r, x, y, R * 0.52 * k, R * 0.44 * k, 0, [82, 136, 186], false);
-  r.px(x - R * 0.2 * k, y - R * 0.15 * k, [214, 232, 246]);
-  r.px(x - R * 0.2 * k + 1, y - R * 0.15 * k, [214, 232, 246]);
+  // 수면: 물이 줄면 작아지고 아래로 내려간다
+  const k = 0.45 + 0.55 * level, wx = ix * 0.95 * k, wy = iy * 0.85 * k, wyc = y + iy * 0.25 * (1 - k) + iy * 0.12;
+  ellipse(r, x, wyc, wx, wy, 0, [58, 108, 160], false);
+  ellipse(r, x, wyc + wy * 0.3, wx * 0.8, wy * 0.55, 0, [76, 132, 182], false); // 아래쪽이 밝게 비침
+  line(r, x - wx * 0.55, wyc - wy * 0.45, x - wx * 0.1, wyc - wy * 0.45, [206, 228, 244]); // 하이라이트 줄
+  r.px(x + wx * 0.25, wyc - wy * 0.2, [206, 228, 244]);
 }
 
 /** 놀아 주는 깃털 장난감 (마우스를 따라다닌다). t = 시간, 살랑살랑 */
