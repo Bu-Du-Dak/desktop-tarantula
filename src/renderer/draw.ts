@@ -379,12 +379,18 @@ export function drawBranch(r: Raster, x: number, y: number, R: number) {
   for (const [lx, ly] of [[-0.7, -0.65], [1.0, 0.45], [1.6, -0.55]] as const) ellipse(r, x + lx * R, y + ly * R, R * 0.22, R * 0.12, 0.6, [86, 140, 64]);
 }
 
-/** 물그릇: 얕은 접시에 물 */
-export function drawWater(r: Raster, x: number, y: number, R: number) {
+/** 물그릇: 얕은 접시. level = 물 양 0~1 (줄수록 물이 작아지고, 다 마르면 바닥에 물때만) */
+export function drawWater(r: Raster, x: number, y: number, R: number, level: number) {
   ellipse(r, x, y, R * 0.7, R * 0.6, 0, [160, 156, 148]);
-  ellipse(r, x, y, R * 0.52, R * 0.44, 0, [82, 136, 186], false);
-  r.px(x - R * 0.2, y - R * 0.15, [214, 232, 246]);
-  r.px(x - R * 0.2 + 1, y - R * 0.15, [214, 232, 246]);
+  ellipse(r, x, y, R * 0.52, R * 0.44, 0, [128, 122, 112], false);
+  if (level <= 0.02) {
+    for (const [dx, dy] of [[-0.2, 0.1], [0.15, -0.1], [0.1, 0.2]] as const) r.px(x + dx * R, y + dy * R, [176, 168, 150]);
+    return;
+  }
+  const k = 0.35 + 0.65 * level;
+  ellipse(r, x, y, R * 0.52 * k, R * 0.44 * k, 0, [82, 136, 186], false);
+  r.px(x - R * 0.2 * k, y - R * 0.15 * k, [214, 232, 246]);
+  r.px(x - R * 0.2 * k + 1, y - R * 0.15 * k, [214, 232, 246]);
 }
 
 /** 놀아 주는 깃털 장난감 (마우스를 따라다닌다). t = 시간, 살랑살랑 */

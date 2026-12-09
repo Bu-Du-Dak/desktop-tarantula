@@ -15,7 +15,13 @@ export interface Web { x: number; y: number; r: number; seed: number; pts: numbe
 export const WEB_MAX_PTS = 400;
 /** 사육자가 꾸며 주는 물건: 코르크 은신처, 나뭇가지, 물그릇 */
 export type DecorKind = 'cork' | 'branch' | 'water';
-export interface Decor { k: DecorKind; x: number; y: number }
+export interface Decor {
+  k: DecorKind;
+  x: number;
+  y: number;
+  /** 물그릇의 물 양 0~1 (마시고 마르면 줄고, 클릭하면 다시 가득) */
+  w?: number;
+}
 
 /** 이 자리에 깔린 실이 있으면 그 거미줄 (먹이가 밟으면 발이 엉키고 거미가 진동을 느낀다) */
 export function silkAt(webs: Web[], x: number, y: number, near = 3): Web | undefined {
