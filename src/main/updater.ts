@@ -1,6 +1,8 @@
 import { app, Notification, type MenuItemConstructorOptions } from 'electron';
 import electronUpdater from 'electron-updater';
 
+import { tr } from '../shared/i18n';
+
 // 자동 업데이트: GitHub 릴리스(Bu-Du-Dak/desktop-tarantula)에서 새 버전을 받아 두고, 앱을 끌 때 설치한다.
 // 받는 파일은 latest*.yml의 sha512로 확인된다. 설치본에서만 돈다 (개발 중에는 아무것도 안 함).
 
@@ -18,7 +20,7 @@ export function createUpdater(onChange: () => void) {
   autoUpdater.on('update-downloaded', (info) => {
     ready = info.version;
     onChange();
-    if (Notification.isSupported()) new Notification({ title: 'Desktop Tarantula', body: `새 버전 ${info.version} 준비됨. 앱을 끄면 설치돼요.` }).show();
+    if (Notification.isSupported()) new Notification({ title: 'Desktop Tarantula', body: tr.updateNote(info.version) }).show();
   });
   const check = () => void autoUpdater.checkForUpdates().catch(() => {}); // 오프라인 등은 error 이벤트로 기록만
   setTimeout(check, 15_000);
@@ -26,6 +28,6 @@ export function createUpdater(onChange: () => void) {
 
   return {
     menu: (): MenuItemConstructorOptions[] =>
-      ready ? [{ label: `🔄 다시 시작해서 업데이트 (${ready})`, click: () => autoUpdater.quitAndInstall() }] : [],
+      ready ? [{ label: tr.updateMenu(ready), click: () => autoUpdater.quitAndInstall() }] : [],
   };
 }

@@ -6,10 +6,12 @@ directories:
 files:
   - out/**
   - package.json
-# 앱 화면은 한국어뿐: Chromium 언어 파일은 한국어·영어만
+# 앱이 지원하는 언어만: Chromium 언어 파일 (확인 창 버튼 등)
 electronLanguages:
   - ko
   - en
+  - zh-CN
+  - ja
 mac:
   # Apple Silicon·Intel 따로 (합친 universal은 용량이 두 배)
   target:

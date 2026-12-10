@@ -3,7 +3,6 @@
 
 export type Temper = 'calm' | 'skittish' | 'defensive' | 'kicker';
 export type WalkStyle = 'plod' | 'steady' | 'dart';
-export const TEMPER_NAME: Record<Temper, string> = { calm: '온순', skittish: '겁 많음', defensive: '사나움', kicker: '털 날림' };
 
 /** 개체 성격 (입양할 때 뽑는다). 굵은 성격(temper)은 종을 따르고, 이건 그 위에 얹는 개체차.
  *  react: 마우스 반응 확률 배수, rest: 쉬는 시간 배수, play: 놀이 뒤 쉬는 시간 배수, bond: 친밀도 오르는 배수,
@@ -25,10 +24,8 @@ export const PERSONAS = {
 export type PersonaId = keyof typeof PERSONAS;
 /** 반전 성격: 온순 ↔ 사나움, 겁 많은 종은 태평하게, 털 날리는 종은 사납게 */
 export const CONTRARY: Record<Temper, Temper> = { calm: 'defensive', defensive: 'calm', skittish: 'calm', kicker: 'defensive' };
-export const rarity = (p: Persona) => (p.weight <= 3 ? ' ★★희귀' : p.weight <= 6 ? ' ★드묾' : '');
 
 export type Kind = 'arboreal' | 'terrestrial' | 'fossorial';
-export const KIND_NAME: Record<Kind, string> = { arboreal: '나무위성', terrestrial: '배회성', fossorial: '버로우성' };
 
 export interface Palette {
   carapace: string;

@@ -72,8 +72,6 @@ export function newSave(speciesId: string, now: number, pos: { x: number; y: num
   };
 }
 
-export const stageName = (instar: number) =>
-  instar >= ADULT ? '성체' : instar >= 6 ? '서브어덜트' : instar >= 4 ? '주버나일' : '스파이더링';
 export const feedsNeeded = (instar: number) => 2 + Math.floor(instar / 2);
 /** 탈피 간격. 수컷은 조금 빨리 자라고, 성체 암컷은 아주 가끔 탈피한다 */
 export const moltGap = (sp: Species, instar: number, day: number, sex: Sex = 'female') =>

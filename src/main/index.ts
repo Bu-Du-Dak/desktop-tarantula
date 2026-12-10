@@ -1,8 +1,9 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, screen, Tray } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, type MenuItem, nativeImage, screen, Tray } from 'electron';
 
+import { guessLang, isLang, LANGS, setLang, tr, type Lang } from '../shared/i18n';
 import { createUpdater } from './updater';
 
 // 바탕화면 전체를 덮는 투명 창 하나. 거미·귀뚜라미·탈피 껍질 위에서만 클릭을 받고, 나머지는 뒤 창으로 통과한다.
@@ -33,7 +34,17 @@ function writeJson(name: string, json: string) {
   renameSync(tmp, file(name)); // 쓰는 도중 꺼져도 원본은 온전하다
 }
 
-const settings = { onTop: true, ...(readJson('settings.json') as object | null) };
+const settings: { onTop: boolean; lang?: Lang } = { onTop: true, ...(readJson('settings.json') as object | null) };
+// 언어를 고르기 전부터 키우던 사람은 한국어 (그 땐 한국어뿐이었다)
+if (!isLang(settings.lang) && existsSync(file('save.json'))) settings.lang = 'ko';
+const saveSettings = () => writeJson('settings.json', JSON.stringify(settings));
+function changeLang(l: Lang) {
+  settings.lang = l;
+  saveSettings();
+  setLang(l);
+  refreshTray();
+  win?.webContents.reload(); // 렌더러는 켤 때 언어를 읽는다 (끄기 전에 저장한다)
+}
 
 function applyOnTop() {
   if (!win) return;
@@ -91,42 +102,48 @@ function refreshTray() {
     ...status.map((label) => ({ label, enabled: false })),
     ...updater.menu(),
     { type: 'separator' },
-    { label: '먹이 주기', submenu: [
-      { label: '귀뚜라미', click: () => cmd('cricket') },
-      { label: '밀웜', click: () => cmd('worm') },
+    { label: tr.menu.feed, submenu: [
+      { label: tr.food.cricket, click: () => cmd('cricket') },
+      { label: tr.food.worm, click: () => cmd('worm') },
     ] },
-    { label: '깃털로 놀아 주기 (다시 누르면 넣기)', click: () => cmd('toy') },
-    { label: '꾸미기', submenu: [
-      { label: '코르크 은신처', click: () => cmd('cork') },
-      { label: '나뭇가지', click: () => cmd('branch') },
-      { label: '물그릇', click: () => cmd('water') },
+    { label: tr.menu.toy, click: () => cmd('toy') },
+    { label: tr.menu.decorate, submenu: [
+      { label: tr.decor.cork, click: () => cmd('cork') },
+      { label: tr.decor.branch, click: () => cmd('branch') },
+      { label: tr.decor.water, click: () => cmd('water') },
       { type: 'separator' },
-      { label: '꾸미기 모두 치우기', click: () => cmd('clearDecor') },
+      { label: tr.menu.clearDecor, click: () => cmd('clearDecor') },
     ] },
-    { label: '탈피 껍질·먹이 찌꺼기 모두 치우기', click: () => cmd('cleanMolts') },
-    { label: '거미줄 걷어내기', click: () => cmd('clearWebs') },
+    { label: tr.menu.clean, click: () => cmd('cleanMolts') },
+    { label: tr.menu.clearWebs, click: () => cmd('clearWebs') },
     { type: 'separator' },
-    { label: '항상 위에', type: 'checkbox', checked: settings.onTop, click: (m) => {
+    { label: tr.menu.onTop, type: 'checkbox', checked: settings.onTop, click: (m) => {
       settings.onTop = m.checked;
-      writeJson('settings.json', JSON.stringify(settings));
+      saveSettings();
       applyOnTop();
     } },
-    { label: '보이기/숨기기', click: () => (win?.isVisible() ? win.hide() : win?.showInactive()) },
-    { label: '사용법 보기', click: () => {
+    { label: tr.menu.showHide, click: () => (win?.isVisible() ? win.hide() : win?.showInactive()) },
+    // 설치본에서만: 개발 중엔 Electron 실행 파일이 등록돼 버린다
+    ...(app.isPackaged ? [{ label: tr.menu.autoStart, type: 'checkbox' as const, checked: app.getLoginItemSettings().openAtLogin, click: (m: MenuItem) => app.setLoginItemSettings({ openAtLogin: m.checked }) }] : []),
+    { label: tr.menu.language, submenu: LANGS.map(([l, name]) => ({ label: name, type: 'radio' as const, checked: settings.lang === l, click: () => changeLang(l) })) },
+    { label: tr.menu.howTo, click: () => {
       win?.showInactive();
       cmd('tour');
     } },
-    { label: '새로 입양하기…', click: () => {
+    { label: tr.menu.adopt, click: () => {
       win?.showInactive();
       cmd('adopt');
     } },
     ...(app.isPackaged ? [] : [{ type: 'separator' as const }, { label: '개발: 다음 탈피', click: () => cmd('devMolt') }, { label: '개발: 수명 1분 남기기', click: () => cmd('devAge') }]),
     { type: 'separator' },
-    { label: '종료', role: 'quit' },
+    { label: tr.menu.quit, role: 'quit' },
   ]));
 }
 
-ipcMain.handle('config', () => ({ fast }));
+ipcMain.handle('config', () => ({ fast, lang: settings.lang ?? null }));
+ipcMain.on('setLang', (_e, l: unknown) => {
+  if (isLang(l)) changeLang(l);
+});
 ipcMain.handle('load', () => readJson('save.json'));
 ipcMain.on('save', (_e, json: unknown) => {
   if (typeof json === 'string') writeJson('save.json', json);
@@ -151,6 +168,7 @@ app.on('web-contents-created', (_e, c) => {
 
 app.whenReady().then(() => {
   if (process.platform === 'darwin') app.dock?.hide();
+  setLang(isLang(settings.lang) ? settings.lang : guessLang(app.getLocale()));
   createWindow();
   updater = createUpdater(refreshTray);
   tray = new Tray(trayIcon());

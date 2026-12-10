@@ -5,7 +5,7 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'" />
     <title>Desktop Tarantula</title>
     <style>
-      html, body { margin: 0; overflow: hidden; background: transparent; user-select: none; font-family: -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; }
+      html, body { margin: 0; overflow: hidden; background: transparent; user-select: none; font-family: -apple-system, 'Apple SD Gothic Neo', 'Hiragino Sans', 'PingFang SC', 'Malgun Gothic', 'Yu Gothic UI', 'Microsoft YaHei', sans-serif; }
       #c, #w { position: fixed; left: 0; top: 0; image-rendering: pixelated; }
       #w { pointer-events: none; }
       #bubble { position: fixed; display: none; transform: translate(-50%, -100%); max-width: 260px; padding: 6px 10px; background: #1d1b18ee; color: #f3ead8;
@@ -25,15 +25,18 @@
       #picker .card b { font-size: 14px; } #picker .card i { color: #a89878; font-size: 11px; }
       #picker .card .meta { font-size: 11px; color: #c9b99c; margin: 2px 0; } #picker .card .d { font-size: 11px; line-height: 1.45; }
       #picker .cancel { margin-top: 6px; background: none; color: #c9b99c; border: 2px solid #4a3c2e; padding: 6px 14px; cursor: pointer; }
-      #tour { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: #0006; }
-      #tour .box { background: #241f1a; color: #f3ead8; border: 3px solid #6b5640; padding: 20px 24px; width: min(520px, 92vw); box-sizing: border-box; box-shadow: 6px 6px 0 #0008; }
+      #tour, #lang { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: #0006; }
+      #tour .box, #lang .box { background: #241f1a; color: #f3ead8; border: 3px solid #6b5640; padding: 20px 24px; width: min(520px, 92vw); box-sizing: border-box; box-shadow: 6px 6px 0 #0008; }
       #tour .n { color: #a89878; font-size: 12px; }
-      #tour h1 { margin: 4px 0 10px; font-size: 19px; color: #e8b46a; }
+      #tour h1, #lang h1 { margin: 4px 0 10px; font-size: 19px; color: #e8b46a; }
       #tour p { margin: 0 0 16px; font-size: 13px; line-height: 1.65; white-space: pre-line; }
       #tour .btns { display: flex; gap: 6px; justify-content: flex-end; }
-      #tour button { background: #2f2822; color: #c9b99c; border: 2px solid #4a3c2e; padding: 6px 14px; font-size: 13px; cursor: pointer; }
+      #tour button, #lang button { background: #2f2822; color: #c9b99c; border: 2px solid #4a3c2e; padding: 6px 14px; font-size: 13px; cursor: pointer; }
       #tour button.next { color: #241f1a; background: #e8b46a; border-color: #e8b46a; font-weight: bold; }
       #tour .skip { margin-right: auto; }
+      #lang .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+      #lang button { padding: 12px; font-size: 15px; }
+      #lang button:hover { color: #241f1a; background: #e8b46a; border-color: #e8b46a; }
     </style>
   </head>
   <body>
@@ -42,11 +45,11 @@
     <div id="bubble"></div>
     <div id="picker">
       <div class="box">
-        <h1>타란튤라 입양</h1>
-        <p class="sub">스파이더링 한 마리를 골라 주세요. 귀뚜라미를 먹고 탈피를 거듭하며 성체로 자라요.</p>
+        <h1></h1>
+        <p class="sub"></p>
         <div class="tabs"></div>
         <div class="cols"></div>
-        <button class="cancel">취소</button>
+        <button class="cancel"></button>
       </div>
     </div>
     <div id="tour">
@@ -54,7 +57,13 @@
         <div class="n"></div>
         <h1></h1>
         <p></p>
-        <div class="btns"><button class="skip">건너뛰기</button><button class="prev">이전</button><button class="next">다음</button></div>
+        <div class="btns"><button class="skip"></button><button class="prev"></button><button class="next"></button></div>
+      </div>
+    </div>
+    <div id="lang">
+      <div class="box">
+        <h1>언어 · Language · 语言 · 言語</h1>
+        <div class="btns"></div>
       </div>
     </div>
     <script type="module" src="./main.ts"></script>
