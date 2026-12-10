@@ -40,7 +40,7 @@ export class Raster {
 }
 
 /** 회전 타원. shaded면 테두리는 어둡게, 왼쪽 위는 밝게 (블록 느낌) */
-function ellipse(r: Raster, cx: number, cy: number, rx: number, ry: number, ang: number, col: RGB, shaded = true) {
+function ellipse(r: Raster, cx: number, cy: number, rx: number, ry: number, ang: number, col: RGB, shaded = true, a = 255) {
   rx = Math.max(rx, 0.6);
   ry = Math.max(ry, 0.6);
   const R = Math.max(rx, ry) + 1;
@@ -53,9 +53,9 @@ function ellipse(r: Raster, cx: number, cy: number, rx: number, ry: number, ang:
       if (d > 1) continue;
       let c = col;
       if (shaded && R > 2.5) c = d > 0.62 ? shade(col, 0.68) : (dx + dy) / R < -0.45 ? shade(col, 1.3) : col;
-      r.px(x, y, c);
+      r.px(x, y, c, a);
     }
-  r.px(cx, cy, col); // 아주 작아도 한 칸은
+  r.px(cx, cy, col, a); // 아주 작아도 한 칸은
 }
 
 function line(r: Raster, x0: number, y0: number, x1: number, y1: number, col: RGB, w = 1, a = 255) {
@@ -98,8 +98,9 @@ export interface SpiderOpts {
   fat?: number;
   /** 입에 문 먹이. left = 남은 양 1→0, chew = 씹는 시간(초) */
   eating?: { kind: 'cricket' | 'worm'; len: number; left: number; chew: number };
-  /** 마우스에 반응: threat 앞다리 들고 엄니 드러냄, kick 뒷다리로 배 털을 긁어 날림. t = 시작 뒤 시간(초) */
-  act?: { kind: 'threat' | 'kick'; t: number; strike?: number };
+  /** 마우스에 반응: threat 몸 앞을 들어 올려 앞다리를 치켜들고 엄니 드러냄, kick 한쪽 뒷다리로 배 털을 긁어 날림.
+   *  t = 시작 뒤 시간(초), side = 털을 터는 뒷다리 쪽(-1/1) */
+  act?: { kind: 'threat' | 'kick'; t: number; strike?: number; side?: number };
 }
 
 const LEG_ANG = [0.62, 1.22, 1.85, 2.5];
@@ -137,8 +138,13 @@ export function drawSpider(r: Raster, sp: Species, instar: number, L: number, x:
   const curled = o.pose === 'curled' || dead;
   const male = o.sex === 'male';
   const threat = o.act?.kind === 'threat' && !curled;
+  // 위협: 0.4초에 걸쳐 몸 앞을 들어 올린다 (내려칠 땐 조금 내려온다). 위에서 보면 그림자가 떨어지는 걸로 높이를 안다
+  const lift = threat ? Math.min(1, o.act!.t / 0.4) ** 0.6 * (1 - 0.5 * (o.act!.strike ?? 0)) : 0;
+  const sh = lift * L * 0.3; // 그림자가 오른쪽 아래로 밀린 정도 (화면 기준)
+  const SHADOW: RGB = [0, 0, 0];
 
-  // 다리 4쌍: 넓적다리 → 무릎에서 꺾여 발끝
+  // 다리 4쌍: 넓적다리 → 무릎에서 꺾여 발끝. 들린 앞다리 그림자를 먼저 깔아야 해서 모양부터 구한다
+  const legs: { i: number; s: number; B: [number, number]; K: [number, number]; M: [number, number]; T: [number, number]; H?: [number, number] }[] = [];
   for (const s of [-1, 1])
     for (let i = 0; i < 4; i++) {
       const { swing, lift } = o.gait === undefined || curled ? { swing: 0, lift: 0 } : legStep(o.gait, i, s);
@@ -150,35 +156,42 @@ export function drawSpider(r: Raster, sp: Species, instar: number, L: number, x:
       let a1 = LEG_ANG[i]! - swing - fidget;
       // 데스컬: 무릎만 몸 밖으로 삐죽, 발끝은 몸 아래로 접혀 들어간다
       let a2 = dead ? a1 + 2.7 : curled ? a1 + 1.3 : a1 + (i < 2 ? -0.35 : 0.35) * (1 + lift);
-      if (o.act && !curled) [len, a1, a2] = actLeg(o.act, i, s, len, a1, a2);
+      if (o.act && !curled) [len, a1, a2] = actLeg(o.act, i, s, len, a1, a2, lift);
       const [bx, by] = [0.04 - i * 0.05, s * 0.09];
       const kx = bx + Math.cos(a1) * len * 0.45, ky = by + s * Math.sin(a1) * len * 0.45;
       const tx = kx + Math.cos(a2) * len * 0.55, ty = ky + s * Math.sin(a2) * len * 0.55;
       const B = at(bx, by), K = at(kx, ky), T = at(tx, ty);
       const M = at(kx + (tx - kx) * 0.78, ky + (ty - ky) * 0.78);
-      // 번쩍 든 앞다리는 눈에 가까워 밝고 굵게 보인다
-      const up = threat && i < 2, lc = up ? shade(p.legs, 1.35) : p.legs, lw = up ? w + 1 : w;
-      line(r, B[0], B[1], K[0], K[1], lc, lw);
-      line(r, K[0], K[1], M[0], M[1], shade(lc, 1.12), lw);
-      line(r, M[0], M[1], T[0], T[1], p.accentAt === 'tip' ? p.accent : lc, lw);
-      if (p.accentAt === 'knee') ellipse(r, K[0], K[1], w * 0.7, w * 0.7, 0, p.accent, false);
-      if (male && i === 0 && !curled) {
-        // 앞다리 정강이 갈고리 (짝짓기 때 암컷 엄니를 거는 곳)
-        const H = at(kx + (tx - kx) * 0.35 - 0.03, ky + (ty - ky) * 0.35 + s * 0.05);
-        ellipse(r, H[0], H[1], w * 0.6, w * 0.6, 0, shade(p.legs, 0.4), false);
-      }
+      // 앞다리 정강이 갈고리 (짝짓기 때 암컷 엄니를 거는 곳)
+      const H = male && i === 0 && !curled ? at(kx + (tx - kx) * 0.35 - 0.03, ky + (ty - ky) * 0.35 + s * 0.05) : undefined;
+      legs.push({ i, s, B, K, M, T, H });
     }
+  if (lift > 0) {
+    // 땅에서 뜬 몸 앞쪽과 앞다리 두 쌍의 그림자
+    const c = at(0.05, 0);
+    ellipse(r, c[0] + sh, c[1] + sh, 0.26 * L, 0.22 * L, ang, SHADOW, false, 110);
+    for (const g of legs) if (g.i < 2) for (const [A, B] of [[g.B, g.K], [g.K, g.T]] as const) line(r, A[0] + sh, A[1] + sh, B[0] + sh, B[1] + sh, SHADOW, w, 110);
+  }
+  for (const { i, B, K, M, T, H } of legs) {
+    line(r, B[0], B[1], K[0], K[1], p.legs, w);
+    line(r, K[0], K[1], M[0], M[1], shade(p.legs, 1.12), w);
+    line(r, M[0], M[1], T[0], T[1], p.accentAt === 'tip' ? p.accent : p.legs, w);
+    if (p.accentAt === 'knee') ellipse(r, K[0], K[1], w * 0.7, w * 0.7, 0, p.accent, false);
+    if (H) ellipse(r, H[0], H[1], w * 0.6, w * 0.6, 0, shade(p.legs, 0.4), false);
+    void i;
+  }
   // 더듬이다리
   for (const s of [-1, 1]) {
     // 쉬는 중엔 더듬이다리로 바닥을 번갈아 톡톡
     const tap = o.idle !== undefined ? Math.max(0, Math.sin(o.idle * 5 + (s > 0 ? Math.PI : 0))) * Math.max(0, Math.sin(o.idle * 0.6)) * 0.06 : 0;
-    const A = at(0.17, s * 0.07), B = at(curled ? 0.25 : threat ? 0.5 : 0.42 + tap, s * (curled ? 0.1 : threat ? 0.2 : 0.17 - tap));
+    // 위협할 땐 더듬이다리도 들어 올려 앞으로 벌린다
+    const A = at(0.17, s * 0.07), B = at(curled ? 0.25 : 0.42 + tap + 0.06 * lift, s * (curled ? 0.1 : 0.17 - tap + 0.06 * lift));
     line(r, A[0], A[1], B[0], B[1], p.legs, w);
     // 성숙 수컷 더듬이다리 끝의 볼록한 생식기관(엠볼러스)
     if (male) ellipse(r, B[0], B[1], w * 0.9, w * 0.9, 0, shade(p.legs, 0.45), false);
   }
   // 수컷은 배가 작고 암컷은 크다
-  const fat = (0.85 + 0.3 * (o.fat ?? 0.5)) * (male ? 0.75 : o.sex === 'female' ? 1.12 : 1) * (dead ? 0.75 : 1) * (threat ? 0.85 : 1); // 죽으면 배가 쪼그라든다, 위협할 땐 배가 아래로 기울어 작아 보인다
+  const fat = (0.85 + 0.3 * (o.fat ?? 0.5)) * (male ? 0.75 : o.sex === 'female' ? 1.12 : 1) * (dead ? 0.75 : 1); // 죽으면 배가 쪼그라든다
   const ab = at(-0.42, 0);
   ellipse(r, ab[0], ab[1], 0.3 * L * fat, 0.25 * L * fat, ang, p.abdomen);
   // 배 무늬
@@ -205,8 +218,9 @@ export function drawSpider(r: Raster, sp: Species, instar: number, L: number, x:
       }
     }
   }
-  const ca = at(0, 0), rear = threat ? 1.25 : 1; // 위협할 땐 몸 앞쪽을 들어 머리가슴이 크고 밝아 보인다
-  ellipse(r, ca[0], ca[1], 0.23 * L * rear, 0.2 * L * rear, ang, threat ? shade(p.carapace, 1.2) : p.carapace);
+  // 위협해도 몸 크기·모양은 그대로: 들린 건 그림자와 다리 자세로만 보여 준다
+  const ca = at(0, 0);
+  ellipse(r, ca[0], ca[1], 0.23 * L, 0.2 * L, ang, p.carapace);
   for (const s of [-1, 1]) {
     const c = at(0.23, s * 0.05);
     ellipse(r, c[0], c[1], 0.06 * L, 0.05 * L, ang, shade(p.carapace, 0.5), false);
@@ -321,43 +335,75 @@ function hash(n: number) {
   return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
 }
 
-/** 실 매트: 거미줄을 뿜어 치지 않고, 걸어 다닌 자취를 따라 가는 실을 여러 겹 깐다.
+/** 실 매트: 거미줄을 뿜어 치지 않고, 걸어 다닌 자취(배 끝을 좌우로 흔든 지그재그)를 따라 실을 깐다.
+ *  자취를 그대로 이으면 낙서처럼 보여서, 자취 위 점끼리 팽팽한 직선 실로 엇갈려 잇고 겹친 곳은 뿌옇게 한다.
  *  도트가 아니라 화면 해상도로 가늘게. px = 화면 배율 */
+let haze: HTMLCanvasElement | undefined;
 export function drawSilk(c: CanvasRenderingContext2D, w: Web, px: number) {
-  const p = w.pts;
-  c.lineCap = c.lineJoin = 'round';
-  // layer -1: 첫 겹 아래 옅은 그림자. 흰 배경에서도 실이 보이게 (어두운 배경에선 거의 티 안 남)
-  for (let layer = -1; layer < 3; layer++) {
-    c.lineWidth = layer < 0 ? 1.4 : 0.5;
-    c.strokeStyle = layer < 0 ? 'rgba(70,62,52,0.16)' : `rgba(240,240,248,${layer ? 0.11 : 0.2})`;
+  const p = w.pts, n = p.length / 2;
+  const X = (i: number) => p[i * 2]! * px, Y = (i: number) => p[i * 2 + 1]! * px;
+  // 1. 얇은 막: 실이 여러 겹 지난 곳일수록 뿌옇게 쌓인다 (부드러운 점 하나를 미리 그려 두고 찍는다)
+  if (!haze) {
+    haze = document.createElement('canvas');
+    haze.width = haze.height = 32;
+    const h = haze.getContext('2d')!, g = h.createRadialGradient(16, 16, 0, 16, 16, 16);
+    g.addColorStop(0, 'rgba(236,236,246,1)');
+    g.addColorStop(1, 'rgba(236,236,246,0)');
+    h.fillStyle = g;
+    h.fillRect(0, 0, 32, 32);
+  }
+  const R = Math.max(2.4, w.r * 0.2) * px;
+  // 흰 바탕용 회색 막을 먼저 깐다 (어두운 바탕에선 묻혀서 안 보인다)
+  c.globalAlpha = 0.03;
+  c.filter = 'brightness(0.3)';
+  for (let i = 0; i < n; i += 2) if (p[i * 2]! >= 0) c.drawImage(haze, X(i) - R, Y(i) - R, R * 2, R * 2);
+  c.filter = 'none';
+  c.globalAlpha = 0.018;
+  for (let i = 0; i < n; i += 2) if (p[i * 2]! >= 0) c.drawImage(haze, X(i) - R, Y(i) - R, R * 2, R * 2);
+  c.globalAlpha = 1;
+  // 2. 실: 자취 위 두 점을 곧게 잇는다. 지그재그를 가로질러 엇갈리며 그물처럼 된다
+  const chords = (pass: number) => {
     c.beginPath();
-    // 점 사이를 중간점 곡선으로 이어 부드럽게 (꺾인 직선이 아니라 늘어진 실처럼)
-    let prev: [number, number] | null = null;
-    for (let i = 0; i < p.length; i += 2) {
-      if (p[i]! < 0) {
-        prev = null;
-        continue;
-      }
-      const l = Math.max(0, layer), j = l * 2.5;
-      const x = p[i]! * px + (hash(w.seed + i * 3 + l * 100003) - 0.5) * j;
-      const y = p[i + 1]! * px + (hash(w.seed + i * 3 + 1 + l * 100003) - 0.5) * j;
-      if (!prev) c.moveTo(x, y);
-      else c.quadraticCurveTo(prev[0], prev[1], (prev[0] + x) / 2, (prev[1] + y) / 2);
-      prev = [x, y];
+    for (let i = 0; i < n; i++) {
+      const k = i + 2 + Math.floor(hash(w.seed + i * 131 + pass * 7777) * 18);
+      if (k >= n || p[i * 2]! < 0 || p[k * 2]! < 0) continue;
+      const x0 = X(i), y0 = Y(i), x1 = X(k), y1 = Y(k);
+      if (Math.hypot(x1 - x0, y1 - y0) > w.r * px * 0.6) continue;
+      const j = (q: number) => (hash(w.seed + i * 17 + q + pass * 31) - 0.5) * px;
+      c.moveTo(x0 + j(1), y0 + j(2));
+      c.lineTo(x1 + j(3), y1 + j(4));
     }
-    c.stroke();
-  }
-  // 엉킨 가닥: 가까운 자취끼리 가끔 이어져 펠트처럼 된다
-  c.strokeStyle = 'rgba(240,240,248,0.09)';
-  c.beginPath();
-  for (let i = 0; i < p.length; i += 6) {
-    const k = i + 2 * (4 + Math.floor(hash(w.seed ^ (i * 7919)) * 40));
-    if (k >= p.length || p[i]! < 0 || p[k]! < 0) continue;
-    if (Math.hypot(p[i]! - p[k]!, p[i + 1]! - p[k + 1]!) > w.r * 0.7) continue;
-    c.moveTo(p[i]! * px, p[i + 1]! * px);
-    c.quadraticCurveTo(((p[i]! + p[k]!) / 2) * px + 3, ((p[i + 1]! + p[k + 1]!) / 2) * px + 3, p[k]! * px, p[k + 1]! * px);
-  }
+  };
+  c.lineCap = 'round';
+  // 첫 겹 아래 옅은 그림자. 흰 배경에서도 실이 보이게 (어두운 배경에선 거의 티 안 남)
+  chords(0);
+  c.lineWidth = 1.2;
+  c.strokeStyle = 'rgba(70,62,52,0.13)';
   c.stroke();
+  c.lineWidth = 0.4;
+  c.strokeStyle = 'rgba(240,240,248,0.2)';
+  c.stroke();
+  chords(1);
+  c.lineWidth = 1.2;
+  c.strokeStyle = 'rgba(70,62,52,0.06)';
+  c.stroke();
+  c.lineWidth = 0.4;
+  c.strokeStyle = 'rgba(240,240,248,0.12)';
+  c.stroke();
+  // 엉킨 가닥: 다른 때 지나간 자취끼리도 이어져 자취 사이 빈 곳이 막처럼 메워진다
+  c.beginPath();
+  for (let i = 0; i < n; i += 2) {
+    const k = Math.floor(hash(w.seed ^ (i * 7919)) * n);
+    if (p[i * 2]! < 0 || p[k * 2]! < 0) continue;
+    if (Math.hypot(X(k) - X(i), Y(k) - Y(i)) > w.r * px * 0.5) continue;
+    c.moveTo(X(i), Y(i));
+    c.lineTo(X(k), Y(k));
+  }
+  c.strokeStyle = 'rgba(240,240,248,0.1)';
+  c.stroke();
+  // 3. 실이 겹친 곳에 반짝 맺힌 빛
+  c.fillStyle = 'rgba(255,255,255,0.45)';
+  for (let i = 0; i < n; i++) if (p[i * 2]! >= 0 && hash(w.seed ^ (i * 2654435761)) < 0.05) c.fillRect(X(i) - 0.5, Y(i) - 0.5, 1, 1);
 }
 
 // ---- 꾸미기 물건 (R = 크기 기준, 거미 크기에 맞춘다) ----
@@ -422,17 +468,20 @@ export const legColor = (sp: Species, instar: number) => paletteFor(sp, instar).
 const FANG: RGB = [24, 16, 14];
 
 /** 마우스 반응 자세의 다리 (len, 넓적다리 각, 정강이 각) */
-function actLeg(act: NonNullable<SpiderOpts['act']>, i: number, s: number, len: number, a1: number, a2: number): [number, number, number] {
+function actLeg(act: NonNullable<SpiderOpts['act']>, i: number, s: number, len: number, a1: number, a2: number, lift: number): [number, number, number] {
+  const to = (x: number, y: number) => x + (y - x) * lift;
   if (act.kind === 'threat') {
-    // 앞 두 쌍을 번쩍 들어 앞으로 벌린다: 위에서 보면 짧아 보이고 끝이 살랑인다. 뒷다리는 넓게 버틴다
-    if (i >= 2) return [len, a1 + 0.12, a2];
-    // 몸 앞쪽을 높이 들고 앞 두 쌍을 크게 V자로 치켜든다. strike: 앞으로 내리치는 순간 (다리가 모이며 앞으로 쭉)
-    const st = act.strike ?? 0, wave = Math.sin(act.t * 4 + s + i) * 0.1 * (1 - st);
-    const [l0, a0, b0] = i === 0 ? [1.3, 0.6, 0.38] : [1.1, 1.1, 0.88];
-    return [len * (l0 + 0.15 * st), a0 * (1 - 0.7 * st) + wave, b0 * (1 - 0.9 * st) + wave];
+    // 뒷다리 두 쌍은 넓게 벌려 몸을 받친다
+    if (i >= 2) return [len, a1 + 0.15 * lift, a2];
+    // 앞 두 쌍을 치켜들어 V자로 벌린다. 다리 길이는 그대로, 끝이 살랑인다
+    // strike: 앞으로 내리치는 순간 (다리가 모이며 앞으로 쭉)
+    const st = act.strike ?? 0, wave = Math.sin(act.t * 4 + s + i) * 0.1 * (1 - st) * lift;
+    const [a0, b0] = i === 0 ? [0.4, 0.1] : [0.75, 0.4];
+    return [len, to(a1, a0 * (1 - 0.7 * st)) + wave, to(a2, b0 * (1 - 0.9 * st)) + wave];
   }
-  // kick: 뒷다리 한 쌍이 번갈아 배를 긁어 내린다
+  // kick: 한쪽 뒷다리로만 배를 빠르게 긁어 내리고 천천히 되돌린다. 반대쪽 뒷다리는 버틴다
   if (i !== 3) return [len, a1, a2];
-  const k = Math.sin(act.t * 16 + (s > 0 ? Math.PI : 0));
-  return [len, 2.85 + k * 0.2, 3.7 + k * 0.4];
+  if (s !== (act.side ?? 1)) return [len, a1 + 0.15, a2 + 0.1];
+  const ph = (act.t * 3.5) % 1, k = ph < 0.25 ? 1 - (ph / 0.25) * 2 : -1 + ((ph - 0.25) / 0.75) * 2;
+  return [len, 2.75 + k * 0.35, 3.6 + k * 0.7];
 }

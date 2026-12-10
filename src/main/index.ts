@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { app, BrowserWindow, ipcMain, Menu, type MenuItem, nativeImage, screen, Tray } from 'electron';
@@ -12,6 +12,7 @@ if (!app.isPackaged && process.env.TARANTULA_USERDATA) app.setPath('userData', p
 if (!app.requestSingleInstanceLock()) app.quit();
 
 const fast = !app.isPackaged && !!process.env.TARANTULA_FAST;
+const demo = !app.isPackaged && !!process.env.TARANTULA_DEMO;
 const file = (name: string) => join(app.getPath('userData'), name);
 let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
@@ -77,6 +78,32 @@ function createWindow() {
   win.on('closed', () => app.quit());
 }
 
+/** 데모 촬영: 이 창의 화면만 프레임으로 저장한다 (다른 창은 절대 안 찍힌다). 끝나면 frames.txt(ffmpeg concat 목록)를 남기고 종료 */
+function captureDemo(dir: string, secs = 78.5, fps = 20) {
+  mkdirSync(dir, { recursive: true });
+  const list: string[] = [];
+  let n = 0, prev = 0;
+  const t0 = Date.now() + 1500; // 화면이 뜰 시간
+  const shot = async () => {
+    if (!win) return;
+    const now = Date.now();
+    if (now >= t0) {
+      const img = await win.webContents.capturePage();
+      const name = `f${String(n++).padStart(5, '0')}.jpg`;
+      writeFileSync(join(dir, name), img.resize({ width: win.getBounds().width }).toJPEG(92));
+      if (prev) list.push(`duration ${(now - prev) / 1000}`);
+      list.push(`file '${name}'`);
+      prev = now;
+      if (now - t0 > secs * 1000) {
+        writeFileSync(join(dir, 'frames.txt'), list.join('\n') + '\n');
+        return app.quit();
+      }
+    }
+    setTimeout(shot, Math.max(0, 1000 / fps - (Date.now() - now)));
+  };
+  shot();
+}
+
 const cmd = (c: string) => win?.webContents.send('cmd', c);
 
 // 16x16 거미 아이콘 (메뉴 막대 밝기에 맞춰지는 템플릿 이미지)
@@ -140,7 +167,7 @@ function refreshTray() {
   ]));
 }
 
-ipcMain.handle('config', () => ({ fast, lang: settings.lang ?? null }));
+ipcMain.handle('config', () => ({ fast, demo, lang: settings.lang ?? null }));
 ipcMain.on('setLang', (_e, l: unknown) => {
   if (isLang(l)) changeLang(l);
 });
@@ -170,6 +197,7 @@ app.whenReady().then(() => {
   if (process.platform === 'darwin') app.dock?.hide();
   setLang(isLang(settings.lang) ? settings.lang : guessLang(app.getLocale()));
   createWindow();
+  if (demo && process.env.TARANTULA_DEMO_OUT) captureDemo(process.env.TARANTULA_DEMO_OUT);
   updater = createUpdater(refreshTray);
   tray = new Tray(trayIcon());
   tray.setToolTip('Desktop Tarantula');
