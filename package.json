@@ -2,7 +2,8 @@
   "name": "desktop-tarantula",
   "version": "1.4.0",
   "private": true,
-  "description": "바탕화면 타란튤라 다마고치",
+  "description": "바탕화면 타란튤라 키우기",
+  "license": "MIT",
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
