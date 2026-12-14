@@ -338,26 +338,28 @@ function hash(n: number) {
 /** 실 매트: 거미줄을 뿜어 치지 않고, 걸어 다닌 자취(배 끝을 좌우로 흔든 지그재그)를 따라 실을 깐다.
  *  자취를 그대로 이으면 낙서처럼 보여서, 자취 위 점끼리 팽팽한 직선 실로 엇갈려 잇고 겹친 곳은 뿌옇게 한다.
  *  도트가 아니라 화면 해상도로 가늘게. px = 화면 배율 */
-let haze: HTMLCanvasElement | undefined;
+let haze: HTMLCanvasElement | undefined, hazeDark: HTMLCanvasElement | undefined;
+/** 가장자리가 부드럽게 사라지는 점 하나 (32px) */
+function soft(rgb: string) {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 32;
+  const h = cv.getContext('2d')!, g = h.createRadialGradient(16, 16, 0, 16, 16, 16);
+  g.addColorStop(0, `rgba(${rgb},1)`);
+  g.addColorStop(1, `rgba(${rgb},0)`);
+  h.fillStyle = g;
+  h.fillRect(0, 0, 32, 32);
+  return cv;
+}
 export function drawSilk(c: CanvasRenderingContext2D, w: Web, px: number) {
   const p = w.pts, n = p.length / 2;
   const X = (i: number) => p[i * 2]! * px, Y = (i: number) => p[i * 2 + 1]! * px;
   // 1. 얇은 막: 실이 여러 겹 지난 곳일수록 뿌옇게 쌓인다 (부드러운 점 하나를 미리 그려 두고 찍는다)
-  if (!haze) {
-    haze = document.createElement('canvas');
-    haze.width = haze.height = 32;
-    const h = haze.getContext('2d')!, g = h.createRadialGradient(16, 16, 0, 16, 16, 16);
-    g.addColorStop(0, 'rgba(236,236,246,1)');
-    g.addColorStop(1, 'rgba(236,236,246,0)');
-    h.fillStyle = g;
-    h.fillRect(0, 0, 32, 32);
-  }
+  haze ??= soft('236,236,246');
+  hazeDark ??= soft('71,71,74'); // 흰 막을 brightness(0.3) 한 색. canvas filter는 점마다 걸려 아주 느려서 미리 칠해 둔다
   const R = Math.max(2.4, w.r * 0.2) * px;
   // 흰 바탕용 회색 막을 먼저 깐다 (어두운 바탕에선 묻혀서 안 보인다)
   c.globalAlpha = 0.03;
-  c.filter = 'brightness(0.3)';
-  for (let i = 0; i < n; i += 2) if (p[i * 2]! >= 0) c.drawImage(haze, X(i) - R, Y(i) - R, R * 2, R * 2);
-  c.filter = 'none';
+  for (let i = 0; i < n; i += 2) if (p[i * 2]! >= 0) c.drawImage(hazeDark, X(i) - R, Y(i) - R, R * 2, R * 2);
   c.globalAlpha = 0.018;
   for (let i = 0; i < n; i += 2) if (p[i * 2]! >= 0) c.drawImage(haze, X(i) - R, Y(i) - R, R * 2, R * 2);
   c.globalAlpha = 1;
