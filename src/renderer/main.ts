@@ -172,8 +172,8 @@ function decide() {
   }
   // 꾸며 준 물건: 배회성은 코르크 밑, 나무위성은 가지 위에서 쉬고, 누구나 가끔 물을 마신다
   const fav = nearest(decorOf(kind() === 'terrestrial' ? 'cork' : 'branch'));
-// 코르크는 머리만 터널(왼쪽)에 들이밀고 엉덩이·다리는 밖에 보이게
-  if (fav && kind() === 'terrestrial' && Math.random() < 0.35) return walkTo(fav.x + decorR() * 1.25, fav.y, () => Object.assign(rest(rand(40, 120)), { ang: Math.PI }));
+  // 코르크는 앞쪽(아래) 입구에 머리를 들이밀고 엉덩이는 밖에 보이게
+  if (fav && kind() === 'terrestrial' && Math.random() < 0.35) return walkTo(fav.x, fav.y + decorR() * 0.55 + L() * 0.05, () => Object.assign(rest(rand(40, 120)), { ang: -Math.PI / 2 }));
   if (fav && kind() === 'arboreal' && Math.random() < 0.35) return walkTo(fav.x + rand(-2, 2), fav.y + rand(-2, 2), () => rest(rand(40, 120)));
   const water = nearest(decorOf('water'));
   if (water && Math.random() < 0.12)
@@ -695,7 +695,8 @@ function hitTest(x: number, y: number): Hit | null {
   for (const c of foods) if (dist(p, c) < c.len + 2) return { k: 'cricket', c };
   if (m.hidden ? dist(p, burrow()) < 10 : dist(p, m) < L() * 0.8 + 2) return { k: 'spider' };
   const R = decorR();
-  const d = save.decor.findLast((o) => dist(p, o) < R * (o.k === 'branch' ? 1.3 : o.k === 'cork' ? 1 : 0.7));
+  // 코르크는 앞 입구에서 위로 길게 그려지므로 판정 중심을 그림 가운데(조금 위)로
+  const d = save.decor.findLast((o) => (o.k === 'cork' ? dist(p, { x: o.x, y: o.y - R * 0.4 }) < R * 1.05 : dist(p, o) < R * (o.k === 'branch' ? 1.3 : 0.7)));
   if (d) return { k: 'decor', d };
   const i = save.molts.findIndex((o) => dist(p, o) < bodyLen(sp(), o.instar) * 0.7 + 2);
   if (i >= 0) return { k: 'molt', i };

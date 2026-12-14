@@ -409,11 +409,37 @@ export function drawSilk(c: CanvasRenderingContext2D, w: Web, px: number) {
 // ---- 꾸미기 물건 (R = 크기 기준, 거미 크기에 맞춘다) ----
 const BARK: RGB = [116, 82, 52];
 
-/** 코르크 은신처: 반으로 쪼갠 나무껍질 터널을 위에서 본 모양. 거미 위에 덮어 그린다 */
+const CORK: RGB[] = [[46, 32, 22], [74, 53, 36], [104, 76, 51], [138, 103, 70]]; // 그늘 → 볕 받은 결
+const CUT: RGB = [176, 128, 84]; // 잘린 단면 (속껍질)
+
+/** 코르크 은신처: 반으로 쪼갠 굵은 나무껍질 터널을 앞에서 비스듬히 내려다본 모양.
+ *  울퉁불퉁 세로로 갈라진 껍질 윗면 + 앞쪽에 둥근 입구(밝은 단면 테두리 · 어두운 속).
+ *  거미 위에 덮어 그려서, 쉬는 거미는 머리를 입구 속에 넣고 엉덩이만 밖에 보인다 */
 export function drawCork(r: Raster, x: number, y: number, R: number) {
-  ellipse(r, x, y, R * 1.2, R * 0.62, 0, BARK);
-  for (const k of [-0.3, 0, 0.3]) line(r, x - R * 0.95, y + k * R, x + R * 0.95, y + k * R * 0.8, shade(BARK, 0.7), 1);
-  ellipse(r, x - R * 1.15, y, R * 0.12, R * 0.45, 0, [30, 22, 14], false); // 터널 입구
+  const hw = R * 0.95, yF = y + R * 0.55, yB = y - R * 0.7, aH = R * 0.74, t = 0.2;
+  ellipse(r, x + R * 0.18, y + R * 0.12, hw * 1.12, (yF - yB) * 0.62, 0, [0, 0, 0], false, 60); // 바닥 그림자
+  for (let py = Math.floor(yB - aH - 1); py <= Math.ceil(yF); py++)
+    for (let px = Math.floor(x - hw * 1.1); px <= Math.ceil(x + hw * 1.1); px++) {
+      const v = py + 0.5 - y, w = hw * (1 + 0.06 * Math.sin(v * 0.7) + 0.04 * Math.sin(v * 1.9 + 1)); // 껍질 가장자리가 울퉁불퉁
+      const u = (px + 0.5 - x) / w;
+      if (Math.abs(u) > 1) continue;
+      const top = aH * Math.sqrt(1 - u * u), fy = py + 0.5 - yF;
+      if (fy <= 0 && u * u + (fy / aH) ** 2 <= 1) {
+        // 앞쪽 입구: 단면 고리와 어두운 속
+        if ((u / (1 - t * 0.6)) ** 2 + (fy / (aH * (1 - t))) ** 2 <= 1) r.px(px, py, fy > -aH * 0.25 ? [16, 11, 8] : [30, 21, 14]);
+        else r.px(px, py, fy < -aH * 0.55 || u < 0 ? CUT : shade(CUT, 0.8));
+        continue;
+      }
+      if (py + 0.5 < yB - top || py + 0.5 > yF - top) continue;
+      // 윗면: 원통 굴곡에 왼쪽 위 빛 + 세로로 갈라진 홈 + 옹이
+      const lum = Math.max(0, -0.5 * u + 0.86 * Math.sqrt(1 - u * u));
+      const ph = u * 11 + Math.sin(v * 0.45) * 1.4 + Math.sin(v * 0.17) + 1.57; // 홈 사이 결, 군데군데 끊긴다
+      const crack = Math.sin(ph - 1.57) > 0.78 && hash((Math.floor(ph / 6.283) * 7919) ^ Math.floor(v / 3)) > 0.3;
+      const knob = hash((Math.round(u * 24) * 977) ^ (Math.round(v) * 131)) < 0.07;
+      let i = Math.min(3, Math.floor(lum * 3.4 + 0.3)) - (crack ? 2 : 0) + (knob && !crack ? 1 : 0);
+      if (Math.abs(u) > 0.93 || py + 0.5 < yB - top + 1) i = 0; // 테두리
+      r.px(px, py, CORK[Math.max(0, Math.min(3, i))]!);
+    }
 }
 
 /** 나뭇가지: 비스듬한 가지에 잔가지와 잎 몇 장 */
