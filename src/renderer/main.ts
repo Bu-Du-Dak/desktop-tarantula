@@ -1,5 +1,5 @@
 import type { TaraApi } from '../preload';
-import { ADULT, isOld, lifespanDays, matureMale, randomSex, sexKnown, bodyLen, cricketLen, DAY_MS, eat, eatSec, feedsNeeded, legSpan, newSave, realCm, rollPersona, silkAt, step, wantsFood, type Decor, type DecorKind, type Save, type SimEvent, type Web, WEB_MAX_PTS } from '../shared/sim';
+import { ADULT, isOld, mealFill, lifespanDays, matureMale, randomSex, sexKnown, bodyLen, cricketLen, DAY_MS, eat, eatSec, feedsNeeded, legSpan, newSave, realCm, rollPersona, silkAt, step, wantsFood, type Decor, type DecorKind, type Save, type SimEvent, type Web, WEB_MAX_PTS } from '../shared/sim';
 import { guessLang, isLang, LANGS, pzDesc, pzName, rarity, setLang, spDesc, spName, stageName, tr } from '../shared/i18n';
 import { CONTRARY, PERSONAS, SPECIES, SPECIES_LIST, type Kind, type Persona, type PersonaId, type Temper } from '../shared/species';
 import { drawBolus, drawBranch, drawBurrow, drawCork, drawCricket, drawFeather, drawFlower, drawGhost, drawRipple, drawSilk, drawWater, drawWorm, drawSpider, legColor, Raster } from './draw';
@@ -59,11 +59,15 @@ interface Prey { kind: FoodKind; x: number; y: number; ang: number; len: number;
 /** 먹는 데 걸리는 시간(초) */
 let foods: Prey[] = [];
 const SPIT = 1.5; // 다 먹고 찌꺼기를 뭉치는 시간(초)
-type Mode = 'rest' | 'walk' | 'web' | 'stalk' | 'lunge' | 'eat' | 'hide' | 'flee' | 'threat' | 'kick' | 'carry' | 'play' | 'pounce' | 'drink' | 'spit';
+type Mode = 'rest' | 'walk' | 'web' | 'stalk' | 'lunge' | 'eat' | 'hide' | 'flee' | 'threat' | 'kick' | 'carry' | 'play' | 'pounce' | 'drink' | 'spit' | 'curious';
 const m = {
   x: 0, y: 0, ang: 0, gait: 0, mode: 'rest' as Mode, t: 3, tx: 0, ty: 0,
   then: undefined as (() => void) | undefined, prey: undefined as Prey | undefined,
   web: undefined as Web | undefined, eating: undefined as { kind: FoodKind; len: number } | undefined, hidden: false,
+  /** 첫 먹이를 문 채 더 물어 온 먹이 (성체급은 두세 마리까지 한입에), 다 먹고 뭉칠 찌꺼기 양 */
+  more: [] as { kind: FoodKind; len: number }[], ate: 0,
+  /** 구경 왔을 때: 앞다리로 톡톡 건드려 볼지(true) 그냥 바라볼지 */
+  tap: false,
   /** 걸음 리듬: pause 동안 멈칫, burst 동안 움직임. actT = 마우스 반응 자세가 시작된 뒤 시간 */
   pause: 0, burst: 0, actT: 0,
   /** 물 마시는 그릇 */
@@ -108,7 +112,7 @@ addEventListener('resize', () => {
 });
 addEventListener('beforeunload', () => {
   if (!save) return;
-  if (m.mode === 'eat' || m.mode === 'carry') eat(save); // 먹던 중에 꺼지면 그 먹이는 다 먹은 걸로 친다
+  if (m.eating) for (let n = 1 + m.more.length; n > 0; n--) eat(save); // 문 채로 꺼지면 그 먹이는 다 먹은 걸로 친다
   api.saveSync(snapshot());
 });
 setInterval(persist, 15_000);
@@ -178,7 +182,7 @@ function decide() {
   const water = nearest(decorOf('water'));
   if (water && Math.random() < 0.12)
     return walkTo(water.x + decorR() * 0.55 + L() * 0.5, water.y, () => {
-      m.ang = Math.PI; // 그릇 쪽으로 머리를 들이민다
+      // 그릇 쪽으로 천천히 돌아선 뒤 마신다 (drink 모드에서 돈다)
       if ((water.w ?? 1) > 0.02) return void Object.assign(m, { mode: 'drink', t: rand(6, 14), actT: 0, web: undefined, drinkAt: water });
       if (performance.now() > dryBubbleAt) {
         dryBubbleAt = performance.now() + 5 * 60_000;
@@ -204,6 +208,22 @@ function decide() {
     }
   }
   walkTo(x, y, () => rest(rand(8, 50)));
+}
+
+/** 문 먹이가 몇 마리까지 되나: 성체에 가까울수록 한입에 여러 마리 */
+const holdMax = () => (save!.instar >= ADULT ? 3 : save!.instar >= ADULT - 2 ? 2 : 1);
+/** 지금 문 먹이를 다 먹고도 배가 고플 만큼이면 하나 더 문다 */
+function nextPrey(): Prey | undefined {
+  const held = m.eating ? 1 + m.more.length : 0;
+  if (held >= holdMax() || save!.hunger - mealFill(sp()) * held <= 0.35) return undefined;
+  const reach = span() * 2.5 + 40;
+  return foods.filter((c) => dist(m, c) < reach).sort((a, b) => dist(m, a) - dist(m, b))[0];
+}
+/** 문 먹이를 들고 쉴 곳으로 (가까우면 그 자리에서 먹기 시작) */
+function settle() {
+  const h = home();
+  if (dist(m, h) > 6) Object.assign(m, { mode: 'carry', prey: undefined, tx: h.x, ty: h.y });
+  else Object.assign(m, { mode: 'eat', t: eatSec(sp()), prey: undefined });
 }
 
 /** 배고프고 귀뚜라미가 가까우면 사냥 시작 */
@@ -278,7 +298,7 @@ function moody(now: number) {
 function react() {
   const s = save;
   if (!s || (s.phase !== 'normal' && s.phase !== 'premolt')) return;
-  if (feather || !['rest', 'walk', 'web', 'stalk', 'hide', 'drink'].includes(m.mode)) return; // 깃털 놀이 중엔 놀이 반응만
+  if (feather || m.eating || !['rest', 'walk', 'web', 'stalk', 'hide', 'drink'].includes(m.mode)) return; // 깃털 놀이 중·먹이를 문 동안엔 무시
   const now = performance.now() / 1000;
   if (now < calmUntil) return;
   if (m.hidden) {
@@ -321,6 +341,19 @@ function playCheck(): boolean {
   if (!feather || save!.phase !== 'normal' || sec() < playCool) return false;
   if (m.hidden ? dist(cursor, burrow()) > span() * 2 + 30 : dist(cursor, m) > span() * 4 + 60) return false;
   Object.assign(m, { mode: 'play', hidden: false, prey: undefined });
+  return true;
+}
+
+// ---- 구경 오기: 친해진 녀석은 가끔 가만히 있는 마우스 쪽으로 와서 바라보거나 앞다리로 톡톡 건드려 본다 ----
+let curiousCool = 0;
+function curiousCheck(dt: number): boolean {
+  const s = save!;
+  if (s.phase !== 'normal' || m.hidden || feather || pet || drag || modal() || s.bond < 0.4 || sec() < curiousCool) return false;
+  const d = dist(cursor, m);
+  if (d > span() * 6 + 80 || d < L() * 1.5 || performance.now() - lastMove < 800) return false; // 마우스가 멈춰 있을 때만
+  if (Math.random() > dt * 0.12 * s.bond) return false; // 친할수록 자주 (bond 0.7이면 평균 10초쯤 머물면 온다)
+  curiousCool = sec() + rand(60, 180);
+  Object.assign(m, { mode: 'curious', t: rand(2.5, 4.5), actT: 0, tap: Math.random() < 0.65, kickSide: Math.random() < 0.5 ? -1 : 1 });
   return true;
 }
 
@@ -368,7 +401,7 @@ function think(dt: number) {
   const preyGone = () => !m.prey || !foods.includes(m.prey) || !wantsFood(s);
   switch (m.mode) {
     case 'walk':
-      if (huntCheck() || playCheck()) break;
+      if (huntCheck() || playCheck() || curiousCheck(dt)) break;
       if (moveToward(m.tx, m.ty, walkSpd(spd, dt), dt)) {
         const f = m.then;
         rest(5);
@@ -378,7 +411,7 @@ function think(dt: number) {
       break;
     case 'rest':
     case 'hide':
-      if (huntCheck() || playCheck()) break;
+      if (huntCheck() || playCheck() || (m.mode === 'rest' && curiousCheck(dt))) break;
       if ((m.t -= dt) <= 0) decide();
       break;
     case 'web': {
@@ -407,19 +440,23 @@ function think(dt: number) {
       break;
     }
     case 'stalk':
-      if (preyGone()) return void rest(3);
+      if (preyGone()) return void (m.eating ? settle() : rest(3));
       moveToward(m.prey!.x, m.prey!.y, spd * 0.4, dt);
       if (dist(m, m.prey!) < L() * 1.6 + m.prey!.len) m.mode = 'lunge';
       break;
     case 'lunge':
-      if (preyGone()) return void rest(3);
+      if (preyGone()) return void (m.eating ? settle() : rest(3));
       moveToward(m.prey!.x, m.prey!.y, spd * 4, dt, 12);
       if (dist(m, m.prey!) < L() * 0.7 + m.prey!.len * 0.5) {
         foods = foods.filter((c) => c !== m.prey);
-        const got = { kind: m.prey!.kind, len: m.prey!.len }, h = home();
+        const got = { kind: m.prey!.kind, len: m.prey!.len };
+        if (m.eating) m.more.push(got);
+        else Object.assign(m, { eating: got, more: [], ate: 0 });
+        // 배고픈 성체급은 문 채로 근처 먹이를 하나 더 덮친다
+        const next = nextPrey();
+        if (next) return void Object.assign(m, { prey: next, mode: dist(m, next) < L() * 2 + next.len ? 'lunge' : 'stalk' });
         // 버로우성은 굴로, 나무위성은 제 거미줄·가지로, 배회성은 코르크 밑으로 물고 가서 먹는다 (쉴 곳이 없으면 그 자리에서)
-        if (dist(m, h) > 6) Object.assign(m, { mode: 'carry', eating: got, prey: undefined, tx: h.x, ty: h.y });
-        else Object.assign(m, { mode: 'eat', t: eatSec(sp()), eating: got, prey: undefined });
+        settle();
       }
       break;
     case 'eat':
@@ -427,8 +464,12 @@ function think(dt: number) {
         eat(s);
         fond(0.04);
         persist();
-        // 다 먹고 남은 찌꺼기를 입 앞에서 뭉친다. 굴 속에서 먹었으면 물고 나와 입구 밖에 버리고 다시 들어간다
-        m.bolus = Math.max(2.5, (m.eating?.len ?? 4) * 0.35);
+        m.ate += m.eating?.len ?? 4;
+        // 더 물어 온 게 있으면 이어서 먹는다
+        const nx = m.more.shift();
+        if (nx) return void Object.assign(m, { eating: nx, t: eatSec(sp()) });
+        // 다 먹고 남은 찌꺼기를 입 앞에서 뭉친다 (여러 마리면 조금 더 크게). 굴 속에서 먹었으면 물고 나와 입구 밖에 버리고 다시 들어간다
+        m.bolus = Math.max(2.5, Math.min(L() * 0.35, m.ate * 0.35 * (m.ate > 8 ? 0.7 : 1)));
         m.eating = undefined;
         if (m.hidden) {
           const b = burrow();
@@ -476,8 +517,15 @@ function think(dt: number) {
       Object.assign(m, { mode: 'pounce', tx: cursor.x, ty: cursor.y });
       break;
     }
-    case 'drink':
-      // 엄니를 물에 담그고 홀짝홀짝
+    case 'drink': {
+      // 그릇 쪽으로 천천히 돌아선 다음, 앞다리를 테두리에 걸치고 엄니를 물에 담가 홀짝홀짝
+      const w = m.drinkAt!;
+      if (m.actT === 0) {
+        const diff = wrap(Math.atan2(w.y - m.y, w.x - m.x) - m.ang), turn = clamp(diff, -2.5 * dt, 2.5 * dt);
+        m.ang += turn;
+        m.gait += Math.abs(turn) * 3;
+        if (Math.abs(diff) > 0.05) break;
+      }
       m.actT += dt;
       if ((m.t -= dt) <= 0) {
         const d = m.drinkAt!;
@@ -487,6 +535,27 @@ function think(dt: number) {
         rest(rand(10, 30));
       }
       break;
+    }
+    case 'curious': {
+      // 마우스 쪽으로 살금살금 와서 마주 본다. 톡톡이면 앞다리 끝이 마우스에 닿게 한쪽으로 살짝 비켜 선다
+      if (huntCheck()) break;
+      if (s.phase !== 'normal' || feather || dist(cursor, m) > span() * 6 + 90) return void rest(rand(3, 8)); // 흥미를 잃었다
+      const side = m.kickSide, aim = Math.atan2(cursor.y - m.y, cursor.x - m.x) - (m.tap ? side * 0.23 : 0);
+      if (m.actT === 0 && dist(cursor, m) > L() * (m.tap ? 0.95 : 1.6) + 2) {
+        moveToward(cursor.x - Math.cos(aim) * L() * 0.5, cursor.y - Math.sin(aim) * L() * 0.5, walkSpd(spd, dt), dt, 3);
+        break;
+      }
+      const turn = clamp(wrap(aim - m.ang), -3 * dt, 3 * dt);
+      m.ang += turn;
+      m.gait += Math.abs(turn) * 3;
+      m.actT += dt;
+      if ((m.t -= dt) <= 0) {
+        // 볼 만큼 봤으면 몸을 돌려 몇 걸음 떠난다
+        const a = m.ang + Math.PI + rand(-0.6, 0.6), d = span() + 12;
+        walkTo(clamp(m.x + Math.cos(a) * d, 4, W - 4), clamp(m.y + Math.sin(a) * d, 4, H - 4), () => rest(rand(10, 30)));
+      }
+      break;
+    }
     case 'pounce':
       if (moveToward(m.tx, m.ty, spd * 4, dt, 12)) {
         fond(0.01);
@@ -928,18 +997,27 @@ function render() {
     if (dead) drawFlower(r, m.x + L() * 0.9, m.y + L() * 0.5);
     // 위협 중 마우스가 코앞이면 앞으로 툭툭 내려친다
     const strike = m.mode === 'threat' && dist(cursor, m) < span() * 0.9 ? Math.max(0, Math.sin(m.actT * 5)) ** 4 : 0;
-    const act = m.mode === 'threat' || m.mode === 'kick' ? { kind: m.mode, t: m.actT, strike, side: m.kickSide } : undefined;
-    // 물 마실 땐 몸 앞을 살짝 숙였다 들었다
-    const jab = strike * L() * 0.35 + (m.mode === 'drink' ? (Math.sin(m.actT * 2.5) > 0.3 ? L() * 0.12 : 0) : 0);
+    // 물 마시기·구경은 끝나기 직전에 자세를 천천히 푼다 (t를 남은 시간으로 줄여 거꾸로 풀리게)
+    const ease = Math.min(m.actT, Math.max(0, m.t));
+    const act =
+      m.mode === 'threat' || m.mode === 'kick' ? { kind: m.mode, t: m.actT, strike, side: m.kickSide }
+      : m.mode === 'drink' && m.actT > 0 ? { kind: 'drink' as const, t: ease }
+      : m.mode === 'curious' && m.tap && m.actT > 0 ? { kind: 'tap' as const, t: m.t < 0.5 ? Math.min(ease, 0.5) : m.actT, side: m.kickSide }
+      : undefined;
+    // 물 마실 땐 몸 앞을 그릇 쪽으로 부드럽게 숙이고, 빨아들일 때마다 아주 살짝 들썩인다
+    const dip = m.mode === 'drink' && m.actT > 0 ? Math.min(1, ease / 0.8) ** 2 * (3 - 2 * Math.min(1, ease / 0.8)) : 0;
+    const jab = dip * L() * (0.1 + 0.015 * Math.sin(m.actT * 3));
+    const turning = Math.abs(wrap(m.ang - prevAng)) > 0.001; // 제자리에서 도는 중이면 발을 옮긴다
+    prevAng = m.ang;
     drawSpider(r, sp(), s.instar, L(), m.x + Math.cos(m.ang) * jab, m.y + Math.sin(m.ang) * jab, m.ang, {
       act,
-      gait: dead || m.mode === 'rest' || m.mode === 'eat' || m.mode === 'hide' || m.mode === 'drink' ? undefined : m.gait,
-      idle: !dead && (m.mode === 'rest' || m.mode === 'eat') ? now : undefined,
+      gait: dead || m.mode === 'rest' || m.mode === 'eat' || m.mode === 'hide' || ((m.mode === 'drink' || m.mode === 'curious') && m.actT > 0 && !turning) ? undefined : m.gait,
+      idle: !dead && (m.mode === 'rest' || m.mode === 'eat' || (m.mode === 'curious' && m.actT > 0)) ? now : undefined,
       pose: dead ? 'dead' : s.phase === 'molting' ? 'curled' : 'normal',
       sex: s.instar >= ADULT ? s.sex : undefined,
       phase: s.phase,
       fat: Math.min(1, s.fed / feedsNeeded(s.instar)),
-      eating: (m.mode === 'eat' || m.mode === 'carry') && m.eating ? { ...m.eating, left: m.mode === 'carry' ? 1 : m.t / eatSec(sp()), chew: now } : undefined,
+      eating: m.eating ? { ...m.eating, left: m.mode === 'eat' ? m.t / eatSec(sp()) : 1, chew: now, more: m.more } : undefined,
     });
     // 입에 문 찌꺼기: 뭉치는 동안 점점 동그랗게 커진다
     if (m.bolus) {
@@ -967,6 +1045,8 @@ function render() {
   }
 }
 
+let prevAng = 0;
+
 // ---- 루프 ----
 let last = performance.now();
 function loop() {
@@ -990,7 +1070,7 @@ function loop() {
   if (!modal() && !drag && !pet) setInteractive(!!hitTest(cursor.x, cursor.y));
   render();
   // 가만히 쉴 땐 천천히 돌려 CPU를 아낀다
-  const busy = feather || foods.length || hairs.length || deathAnim > performance.now() / 1000 - 8 || ['walk', 'web', 'stalk', 'lunge', 'flee', 'threat', 'kick', 'carry', 'play', 'pounce', 'drink', 'spit'].includes(m.mode);
+  const busy = feather || foods.length || hairs.length || deathAnim > performance.now() / 1000 - 8 || ['walk', 'web', 'stalk', 'lunge', 'flee', 'threat', 'kick', 'carry', 'play', 'pounce', 'drink', 'spit', 'curious'].includes(m.mode);
   setTimeout(loop, busy ? 40 : 120);
 }
 
@@ -1003,7 +1083,7 @@ function scene(id: string, instar: number, x: number, y: number, persona: Person
   hairs = [];
   feather = false;
   bubbleEl.style.display = 'none';
-  Object.assign(m, { x, y, ang: rand(-Math.PI, Math.PI), mode: 'rest', t: 999, hidden: false, prey: undefined, eating: undefined, bolus: 0 });
+  Object.assign(m, { x, y, ang: rand(-Math.PI, Math.PI), mode: 'rest', t: 999, hidden: false, prey: undefined, eating: undefined, more: [], ate: 0, bolus: 0 });
 }
 /** 먹이를 거미 앞 d칸에 놓는다 */
 function dropFood(d: number, at = { x: m.x, y: m.y }, a = rand(-0.5, 0.5)) {
@@ -1025,12 +1105,13 @@ async function demo() {
     Object.assign(m, { mode: 'web', t: 99, tx: w.x, ty: w.y, web: w });
   });
   await wait(11);
-  // 2. 사냥: 귀뚜라미를 덮쳐 문 채로 먹는다
-  scene('gbb', 7, cx - 40 * k, cy);
+  // 2. 사냥: 배고픈 성체는 귀뚜라미를 문 채 하나 더 덮쳐 두 마리를 물고 먹는다
+  scene('gbb', 8, cx - 40 * k, cy);
   save!.hunger = 1;
   m.ang = 0;
-  dropFood(span() * 1.6 + 12);
-  await wait(11.5);
+  dropFood(span() * 1.6 + 12, m, 0);
+  dropFood(span() * 1.6 + 30 * k, m, 0.6);
+  await wait(15);
   // 3. 굴 속 버로우성이 튀어나와 낚아채 들어간다
   scene('obt', 8, burrow().x, burrow().y);
   save!.hunger = 1;
@@ -1048,6 +1129,12 @@ async function demo() {
   cursor = { x: cx + span() * 1.2, y: cy + 4 };
   startle();
   await wait(4.5);
+  // 친해진 녀석이 멈춰 있는 마우스 쪽으로 와서 앞다리로 톡톡
+  scene('pulchripes', 8, cx - 30 * k, cy);
+  save!.bond = 1;
+  cursor = { x: cx + 20 * k, y: cy + 5 * k };
+  Object.assign(m, { mode: 'curious', t: 4, actT: 0, tap: true, kickSide: 1, ang: 0 });
+  await wait(8);
   // 6. 깃털 놀이: 살금살금 다가가 덮친다
   scene('cambridgei', 7, cx - 50 * k, cy, 'playful');
   feather = true;
@@ -1069,10 +1156,7 @@ async function demo() {
   scene('gbb', 8, cx + 10 * k, cy + 25 * k);
   save!.decor = [{ k: 'cork', x: cx - 60 * k, y: cy + 15 * k }, { k: 'water', x: cx + 50 * k, y: cy + 25 * k, w: 0.8 }, { k: 'branch', x: cx, y: cy - 45 * k }];
   const water = save!.decor[1]!;
-  walkTo(water.x + decorR() * 0.55 + L() * 0.5, water.y, () => {
-    m.ang = Math.PI;
-    Object.assign(m, { mode: 'drink', t: 3.5, actT: 0, drinkAt: water });
-  });
+  walkTo(water.x + decorR() * 0.55 + L() * 0.5, water.y, () => Object.assign(m, { mode: 'drink', t: 3.5, actT: 0, drinkAt: water }));
   await wait(9);
   // 9. 21종 입양 화면
   showPicker();

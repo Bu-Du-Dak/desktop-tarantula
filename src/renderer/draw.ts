@@ -97,10 +97,11 @@ export interface SpiderOpts {
   /** 배 부른 정도 0~1 */
   fat?: number;
   /** 입에 문 먹이. left = 남은 양 1→0, chew = 씹는 시간(초) */
-  eating?: { kind: 'cricket' | 'worm'; len: number; left: number; chew: number };
+  eating?: { kind: 'cricket' | 'worm'; len: number; left: number; chew: number; more?: { kind: 'cricket' | 'worm'; len: number }[] };
   /** 마우스에 반응: threat 몸 앞을 들어 올려 앞다리를 치켜들고 엄니 드러냄, kick 한쪽 뒷다리로 배 털을 긁어 날림.
-   *  t = 시작 뒤 시간(초), side = 털을 터는 뒷다리 쪽(-1/1) */
-  act?: { kind: 'threat' | 'kick'; t: number; strike?: number; side?: number };
+   *  tap 친해진 녀석이 마우스를 한쪽 앞다리로 톡톡 건드려 봄, drink 물그릇 테두리에 앞다리를 벌려 걸치고 엄니를 담금.
+   *  t = 시작 뒤 시간(초), side = 털을 터는 뒷다리 / 톡톡 치는 앞다리 쪽(-1/1) */
+  act?: { kind: 'threat' | 'kick' | 'tap' | 'drink'; t: number; strike?: number; side?: number };
 }
 
 const LEG_ANG = [0.62, 1.22, 1.85, 2.5];
@@ -141,6 +142,9 @@ export function drawSpider(r: Raster, sp: Species, instar: number, L: number, x:
   // 위협: 0.4초에 걸쳐 몸 앞을 들어 올린다 (내려칠 땐 조금 내려온다). 위에서 보면 그림자가 떨어지는 걸로 높이를 안다
   const lift = threat ? Math.min(1, o.act!.t / 0.4) ** 0.6 * (1 - 0.5 * (o.act!.strike ?? 0)) : 0;
   const sh = lift * L * 0.3; // 그림자가 오른쪽 아래로 밀린 정도 (화면 기준)
+  // 내려치기: 배와 뒷다리는 그대로 두고 머리가슴·앞다리·더듬이다리·엄니만 앞으로 뻗는다
+  const fw = threat ? (o.act!.strike ?? 0) * 0.18 : 0;
+  const atF = (u: number, v: number) => at(u + fw, v);
   const SHADOW: RGB = [0, 0, 0];
 
   // 다리 4쌍: 넓적다리 → 무릎에서 꺾여 발끝. 들린 앞다리 그림자를 먼저 깔아야 해서 모양부터 구한다
@@ -160,15 +164,17 @@ export function drawSpider(r: Raster, sp: Species, instar: number, L: number, x:
       const [bx, by] = [0.04 - i * 0.05, s * 0.09];
       const kx = bx + Math.cos(a1) * len * 0.45, ky = by + s * Math.sin(a1) * len * 0.45;
       const tx = kx + Math.cos(a2) * len * 0.55, ty = ky + s * Math.sin(a2) * len * 0.55;
-      const B = at(bx, by), K = at(kx, ky), T = at(tx, ty);
-      const M = at(kx + (tx - kx) * 0.78, ky + (ty - ky) * 0.78);
+      // 앞 두 쌍은 머리가슴과 함께 통째로, 뒤 두 쌍은 뿌리만 살짝 끌려가고 발끝은 바닥에 그대로
+      const sB = i < 2 ? fw : fw * 0.4, sT = i < 2 ? fw : 0, sK = (sB + sT) / 2;
+      const B = at(bx + sB, by), K = at(kx + sK, ky), T = at(tx + sT, ty);
+      const M = at(kx + (tx - kx) * 0.78 + sK + (sT - sK) * 0.78, ky + (ty - ky) * 0.78);
       // 앞다리 정강이 갈고리 (짝짓기 때 암컷 엄니를 거는 곳)
       const H = male && i === 0 && !curled ? at(kx + (tx - kx) * 0.35 - 0.03, ky + (ty - ky) * 0.35 + s * 0.05) : undefined;
       legs.push({ i, s, B, K, M, T, H });
     }
   if (lift > 0) {
     // 땅에서 뜬 몸 앞쪽과 앞다리 두 쌍의 그림자
-    const c = at(0.05, 0);
+    const c = atF(0.05, 0);
     ellipse(r, c[0] + sh, c[1] + sh, 0.26 * L, 0.22 * L, ang, SHADOW, false, 110);
     for (const g of legs) if (g.i < 2) for (const [A, B] of [[g.B, g.K], [g.K, g.T]] as const) line(r, A[0] + sh, A[1] + sh, B[0] + sh, B[1] + sh, SHADOW, w, 110);
   }
@@ -185,7 +191,7 @@ export function drawSpider(r: Raster, sp: Species, instar: number, L: number, x:
     // 쉬는 중엔 더듬이다리로 바닥을 번갈아 톡톡
     const tap = o.idle !== undefined ? Math.max(0, Math.sin(o.idle * 5 + (s > 0 ? Math.PI : 0))) * Math.max(0, Math.sin(o.idle * 0.6)) * 0.06 : 0;
     // 위협할 땐 더듬이다리도 들어 올려 앞으로 벌린다
-    const A = at(0.17, s * 0.07), B = at(curled ? 0.25 : 0.42 + tap + 0.06 * lift, s * (curled ? 0.1 : 0.17 - tap + 0.06 * lift));
+    const A = atF(0.17, s * 0.07), B = atF(curled ? 0.25 : 0.42 + tap + 0.06 * lift, s * (curled ? 0.1 : 0.17 - tap + 0.06 * lift));
     line(r, A[0], A[1], B[0], B[1], p.legs, w);
     // 성숙 수컷 더듬이다리 끝의 볼록한 생식기관(엠볼러스)
     if (male) ellipse(r, B[0], B[1], w * 0.9, w * 0.9, 0, shade(p.legs, 0.45), false);
@@ -219,23 +225,28 @@ export function drawSpider(r: Raster, sp: Species, instar: number, L: number, x:
     }
   }
   // 위협해도 몸 크기·모양은 그대로: 들린 건 그림자와 다리 자세로만 보여 준다
-  const ca = at(0, 0);
+  // 앞으로 뻗으면 배와 머리가슴 사이 허리(배자루)가 드러난다
+  if (fw > 0.02) {
+    const pd = at(-0.17 + fw / 2, 0);
+    ellipse(r, pd[0], pd[1], (0.06 + fw / 2) * L, 0.08 * L, ang, shade(p.carapace, 0.7), false);
+  }
+  const ca = atF(0, 0);
   ellipse(r, ca[0], ca[1], 0.23 * L, 0.2 * L, ang, p.carapace);
   for (const s of [-1, 1]) {
-    const c = at(0.23, s * 0.05);
+    const c = atF(0.23, s * 0.05);
     ellipse(r, c[0], c[1], 0.06 * L, 0.05 * L, ang, shade(p.carapace, 0.5), false);
   }
   if (threat) {
     // 엄니를 앞으로 드러낸다
     for (const s of [-1, 1]) {
-      const C = at(0.27, s * 0.08), F = at(0.38, s * 0.02);
+      const C = atF(0.27, s * 0.08), F = atF(0.38, s * 0.02);
       ellipse(r, C[0], C[1], 0.05 * L, 0.04 * L, ang, shade(p.carapace, 0.6), false);
       line(r, C[0], C[1], F[0], F[1], FANG, Math.max(1, w - 1));
     }
   }
   if (sp.horn && L >= 8) ellipse(r, ca[0], ca[1], 0.05 * L, 0.05 * L, 0, shade(p.carapace, 0.45), false);
   if (L >= 9 && o.pose !== 'exuvia') {
-    const e = at(0.13, 0);
+    const e = atF(0.13, 0);
     r.px(e[0], e[1], [20, 20, 20]);
   }
   if (o.eating) {
@@ -245,6 +256,12 @@ export function drawSpider(r: Raster, sp: Species, instar: number, L: number, x:
     const c = at(0.3 + (size * 0.42 - pull) / L, 0);
     if (e.kind === 'worm') drawWorm(r, c[0], c[1], ang, size, e.chew * 0.5);
     else drawCricket(r, c[0], c[1], ang, size, false);
+    // 더 물어 온 먹이: 첫 먹이 옆에 비스듬히 겹쳐 문다 (성체는 두세 마리까지)
+    (e.more ?? []).forEach((f, j) => {
+      const side = j % 2 ? -1 : 1, q = at(0.32 + (f.len * 0.4) / L, side * (0.14 + (f.len * 0.16) / L));
+      if (f.kind === 'worm') drawWorm(r, q[0], q[1], ang + side * 0.7, f.len, e.chew * 0.5 + j);
+      else drawCricket(r, q[0], q[1], ang + side * 0.7, f.len, false);
+    });
     for (const s of [-1, 1]) {
       // 더듬이다리로 먹이를 감싼다
       const A = at(0.17, s * 0.07), B = at(0.3 + (size * 0.3) / L, s * (0.06 + (size * 0.12) / L));
@@ -498,6 +515,20 @@ const FANG: RGB = [24, 16, 14];
 /** 마우스 반응 자세의 다리 (len, 넓적다리 각, 정강이 각) */
 function actLeg(act: NonNullable<SpiderOpts['act']>, i: number, s: number, len: number, a1: number, a2: number, lift: number): [number, number, number] {
   const to = (x: number, y: number) => x + (y - x) * lift;
+  if (act.kind === 'tap') {
+    // 한쪽 앞다리를 들어 앞으로 내밀었다가, 톡 하고 짧게 뻗어 건드리고 다시 당긴다
+    if (i !== 0 || s !== (act.side ?? 1)) return [len, a1, a2];
+    const e = Math.min(1, act.t / 0.5), e2 = e * e * (3 - 2 * e);
+    const ph = (act.t * 1.6) % 1, k = act.t > 0.5 && ph < 0.3 ? Math.sin((ph / 0.3) * Math.PI) : 0;
+    const [ra, rb] = [0.5 - 0.28 * k, 0.45 - 0.43 * k]; // 들고 있는 자세 → 톡
+    return [len * (1 + 0.06 * k), a1 + (ra - a1) * e2, a2 + (rb - a2) * e2];
+  }
+  if (act.kind === 'drink') {
+    // 앞 두 쌍을 그릇 테두리 양옆으로 벌려 걸친다
+    if (i >= 2) return [len, a1, a2];
+    const e = Math.min(1, act.t / 0.8), e2 = e * e * (3 - 2 * e);
+    return [len, a1 + (i === 0 ? 0.3 : 0.15) * e2, a2 + (i === 0 ? 0.25 : 0.1) * e2];
+  }
   if (act.kind === 'threat') {
     // 뒷다리 두 쌍은 넓게 벌려 몸을 받친다
     if (i >= 2) return [len, a1 + 0.15 * lift, a2];

@@ -79,7 +79,7 @@ function createWindow() {
 }
 
 /** 데모 촬영: 이 창의 화면만 프레임으로 저장한다 (다른 창은 절대 안 찍힌다). 끝나면 frames.txt(ffmpeg concat 목록)를 남기고 종료 */
-function captureDemo(dir: string, secs = 78.5, fps = 20) {
+function captureDemo(dir: string, secs = 90, fps = 20) {
   mkdirSync(dir, { recursive: true });
   const list: string[] = [];
   let n = 0, prev = 0;
