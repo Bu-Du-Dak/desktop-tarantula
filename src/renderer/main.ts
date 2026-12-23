@@ -345,14 +345,14 @@ function playCheck(): boolean {
 }
 
 // ---- 구경 오기: 친해진 녀석은 가끔 가만히 있는 마우스 쪽으로 와서 바라보거나 앞다리로 톡톡 건드려 본다 ----
-let curiousCool = 0;
+let curiousCool = rand(600, 1200); // 켜자마자 오지 않게
 function curiousCheck(dt: number): boolean {
   const s = save!;
   if (s.phase !== 'normal' || m.hidden || feather || pet || drag || modal() || s.bond < 0.4 || sec() < curiousCool) return false;
   const d = dist(cursor, m);
   if (d > span() * 6 + 80 || d < L() * 1.5 || performance.now() - lastMove < 800) return false; // 마우스가 멈춰 있을 때만
-  if (Math.random() > dt * 0.12 * s.bond) return false; // 친할수록 자주 (bond 0.7이면 평균 10초쯤 머물면 온다)
-  curiousCool = sec() + rand(60, 180);
+  if (Math.random() > dt * 0.06 * s.bond) return false; // 친할수록 자주
+  curiousCool = sec() + rand(2100, 2700); // 40분쯤에 한 번
   Object.assign(m, { mode: 'curious', t: rand(2.5, 4.5), actT: 0, tap: Math.random() < 0.65, kickSide: Math.random() < 0.5 ? -1 : 1 });
   return true;
 }
